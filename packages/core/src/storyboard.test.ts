@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CaptureTimeline, FeatureReport, Storyboard } from '@demopilot/contracts';
-import { EDITORIAL, buildStoryboard, clipDurationMs, reviewStoryboard } from './storyboard.js';
+import {
+  EDITORIAL,
+  buildStoryboard,
+  clipDurationMs,
+  reviewStoryboard,
+  siteNameFrom,
+} from './storyboard.js';
 
 const timeline = (
   video: string | null,
@@ -94,6 +100,33 @@ describe('buildStoryboard', () => {
     const novideo = buildStoryboard(input(timeline(null, [seg('route', '/', 0, 9000)])));
     expect(novideo.beats[1]?.visual.type).toBe('still');
     expect(novideo.title).toBe('This project');
+  });
+});
+
+describe('site names in page titles', () => {
+  it('names the video after the site, uses the home tagline, and strips the site from captions', () => {
+    const board = buildStoryboard(
+      input(
+        timeline('v.webm', [
+          seg('route', '/', 0, 3000, 'Science quizzes with real answers · Curio Challenge'),
+          seg('route', '/daily', 3000, 6000, 'Daily challenge · Curio Challenge'),
+          seg('route', '/about', 6000, 9000, 'About | Curio Challenge'),
+        ]),
+      ),
+    );
+    expect(board.title).toBe('Curio Challenge');
+    expect(board.promise).toBe('Science quizzes with real answers');
+    expect(board.beats.map((b) => b.caption).filter(Boolean)).toEqual([
+      'Science quizzes with real answers',
+      'Daily challenge',
+      'About',
+    ]);
+  });
+
+  it('needs at least two titles to agree', () => {
+    expect(siteNameFrom(['Home — Acme', 'Pricing — Acme', 'Blog'])).toBe('Acme');
+    expect(siteNameFrom(['Acme | Home', 'Acme | Docs'])).toBe('Acme');
+    expect(siteNameFrom(['Shop — Fresh bread daily', 'Menu'])).toBeUndefined();
   });
 });
 

@@ -67,5 +67,6 @@ export {
   buildStoryboard,
   clipDurationMs,
   reviewStoryboard,
+  siteNameFrom,
   type StoryboardInput,
 } from './storyboard.js';

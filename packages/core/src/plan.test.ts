@@ -187,7 +187,7 @@ describe('buildExecutionPlan with container isolation', () => {
       limits: { memoryMb: 2048, cpus: 2, pids: 512 },
     });
     if (plan.isolation.mode !== 'container') throw new Error('expected container');
-    expect(plan.isolation.image).toMatch(/^node:22-bookworm-slim@sha256:[a-f0-9]{64}$/);
+    expect(plan.isolation.image).toMatch(/^node:22-bookworm@sha256:[a-f0-9]{64}$/);
     expect(plan.isolation.excluded).toEqual(
       expect.arrayContaining(['node_modules/', '.git/', '.env']),
     );
@@ -279,6 +279,23 @@ describe('buildExecutionPlan for a monorepo package', () => {
     expect(getStep(sandboxed, 'run-script').description).toBe(
       'Start the project with "corepack pnpm run dev" in apps/web inside the sandbox',
     );
+  });
+});
+
+describe('host corepack fallback', () => {
+  it('prefixes pnpm/yarn with corepack only when the caller says they are missing', () => {
+    expect(getStep(buildExecutionPlan(analysis(), { now }), 'run-script').argv).toEqual([
+      'pnpm',
+      'run',
+      'dev',
+    ]);
+    expect(
+      getStep(buildExecutionPlan(analysis(), { now, hostCorepack: ['pnpm'] }), 'run-script').argv,
+    ).toEqual(['corepack', 'pnpm', 'run', 'dev']);
+    const npm = analysis({ packageManager: { name: 'npm', source: 'default' } });
+    expect(
+      getStep(buildExecutionPlan(npm, { now, hostCorepack: ['pnpm', 'yarn'] }), 'run-script').argv,
+    ).toEqual(['npm', 'run', 'dev']);
   });
 });
 

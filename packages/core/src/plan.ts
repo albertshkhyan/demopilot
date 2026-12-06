@@ -30,6 +30,11 @@ export interface PlanOptions {
   readonly captureTimeoutMs?: number;
   /** Where project code runs. "host": no isolation (default). "container": Docker sandbox. */
   readonly isolation?: 'host' | 'container';
+  /**
+   * Host mode: package managers missing from PATH but available through corepack
+   * (detected by the caller). Their commands become `corepack <pm> …`, visibly in the plan.
+   */
+  readonly hostCorepack?: readonly ('pnpm' | 'yarn')[];
   readonly sandboxLimits?: {
     readonly memoryMb?: number;
     readonly cpus?: number;
@@ -43,9 +48,13 @@ export interface PlanOptions {
   readonly now?: () => Date;
 }
 
-/** node:22-bookworm-slim, pinned by multi-arch index digest (verified 2026-12-06). */
+/**
+ * node:22-bookworm (full, not slim), pinned by multi-arch index digest (verified 2026-12-07).
+ * Full because real projects need CA certificates (e.g. Cloudflare workerd) and build tools
+ * (git, python3, make, g++ for native modules). See ADR-0008, amendment 1.
+ */
 export const DEFAULT_SANDBOX_IMAGE =
-  'node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb';
+  'node:22-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844';
 export const DEFAULT_SANDBOX_LIMITS = { memoryMb: 2048, cpus: 2, pids: 512 } as const;
 
 /** Environment additions inside the sandbox (no host values). */
@@ -161,9 +170,12 @@ export function buildExecutionPlan(
       'Bun projects are not supported in the container sandbox yet (the sandbox image provides npm, pnpm and yarn).',
     );
   }
-  // In the sandbox, pnpm and yarn come from corepack (shipped with Node in the image).
+  // In the sandbox, pnpm and yarn come from corepack (shipped with Node in the image). On the
+  // host, only when the caller found them missing from PATH.
+  const viaCorepack =
+    (pm === 'pnpm' || pm === 'yarn') && (sandboxed || (options.hostCorepack ?? []).includes(pm));
   const pmArgv = (...args: string[]): string[] =>
-    sandboxed && pm !== 'npm' ? ['corepack', pm, ...args] : [pm, ...args];
+    viaCorepack ? ['corepack', pm, ...args] : [pm, ...args];
   const isolation: Isolation = sandboxed
     ? {
         mode: 'container',

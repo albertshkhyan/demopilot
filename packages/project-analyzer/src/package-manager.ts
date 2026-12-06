@@ -17,7 +17,11 @@ export function detectPackageManager(
 ): PackageManagerInfo {
   const fromField = packageManagerField?.match(/^(npm|pnpm|yarn|bun)@/)?.[1];
   if (fromField === 'npm' || fromField === 'pnpm' || fromField === 'yarn' || fromField === 'bun') {
-    return { name: fromField, source: 'packageManager-field' };
+    // Keep the lockfile too: installs from it must be frozen.
+    const lockfile = LOCKFILES.find(
+      ([file, name]) => name === fromField && rootFiles.has(file),
+    )?.[0];
+    return { name: fromField, source: 'packageManager-field', ...(lockfile ? { lockfile } : {}) };
   }
   for (const [file, name] of LOCKFILES) {
     if (rootFiles.has(file)) return { name, source: 'lockfile', lockfile: file };

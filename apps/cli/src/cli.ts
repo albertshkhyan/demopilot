@@ -49,6 +49,8 @@ export interface CliDeps {
   readonly createRecorder: () => Promise<Recorder>;
   readonly browserStatus: () => Promise<BrowserStatus>;
   readonly ffmpegStatus: () => Promise<FfmpegStatus>;
+  /** PATH lookup, injectable so plans do not depend on the test machine. */
+  readonly findExecutable: (name: string) => Promise<string | undefined>;
   readonly dockerStatus: () => Promise<DockerStatus>;
 }
 
@@ -56,6 +58,7 @@ export const defaultDeps: CliDeps = {
   createRecorder: async () => new (await import('@demopilot/recorder')).PlaywrightRecorder(),
   browserStatus: async () => (await import('@demopilot/recorder')).getBrowserStatus(),
   dockerStatus: getDockerStatus,
+  findExecutable,
   // Loaded lazily: @demopilot/video pulls in Playwright.
   ffmpegStatus: async () => (await import('@demopilot/video')).getFfmpegStatus(),
 };
@@ -229,13 +232,21 @@ async function resolvePlanOptions(
   cmd: Command,
   io: CliIO,
   cwdPath: (p: string) => string,
+  deps: CliDeps,
 ): Promise<PlanOptions> {
   const loaded =
     o.config === false
       ? undefined
       : await loadProjectConfig(root, typeof o.config === 'string' ? cwdPath(o.config) : undefined);
   if (loaded) io.err(`Using config ${displayPath(loaded.path)}`);
-  return mergeConfig(loaded?.config, toPlanOptions(o, cmd));
+  // pnpm/yarn installed only through corepack (common with Node's bundled corepack).
+  const hostCorepack: Array<'pnpm' | 'yarn'> = [];
+  if (await deps.findExecutable('corepack')) {
+    for (const pm of ['pnpm', 'yarn'] as const) {
+      if (!(await deps.findExecutable(pm))) hostCorepack.push(pm);
+    }
+  }
+  return { ...mergeConfig(loaded?.config, toPlanOptions(o, cmd)), hostCorepack };
 }
 
 /**
@@ -309,7 +320,7 @@ export async function runCli(
     const analysis = await analyzeProject(cwdPath(dir), analyzeOptions(o));
     const plan = buildExecutionPlan(
       analysis,
-      await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath),
+      await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath, deps),
     );
     io.out(o.json ? JSON.stringify(plan, null, 2) : formatPlan(plan));
     if (o.write) {
@@ -335,7 +346,7 @@ export async function runCli(
     )
     .action(async (dir: string, o: CaptureCliOptions, cmd: Command) => {
       const log = makeLogger();
-      const planOptions = await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath);
+      const planOptions = await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath, deps);
       const controller = new AbortController();
       const onSignal = (): void => controller.abort();
       process.once('SIGINT', onSignal);
@@ -611,7 +622,7 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
   const browser = await deps.browserStatus();
   const pms = await Promise.all(
     (['npm', 'pnpm', 'yarn', 'bun'] as const).map(
-      async (pm) => [pm, await findExecutable(pm)] as const,
+      async (pm) => [pm, await deps.findExecutable(pm)] as const,
     ),
   );
   const ffmpeg = await deps.ffmpegStatus();
