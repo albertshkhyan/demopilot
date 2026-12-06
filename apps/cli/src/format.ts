@@ -241,7 +241,10 @@ export function formatCompose(r: ComposeRunResult, runDir: string): string {
     );
   out.push(
     '',
-    `Automated checks ${r.qa.passed ? 'passed' : 'FAILED'}. Silent video: narration is not implemented yet.`,
+    `Automated checks ${r.qa.passed ? 'passed' : 'FAILED'}.`,
+    r.narration
+      ? `Narrated with ${r.narration.engine.id} (${r.narration.engine.voice}), ${r.narration.lines.length} lines, ${r.narration.loudness.integratedLufs.toFixed(1)} LUFS. Listen before publishing: DemoPilot cannot judge how the voice sounds.`
+      : `Silent video. ${r.silentReason ?? ''}`.trim(),
     'Edit storyboard.json and re-run with --storyboard to change captions, order, timing or transitions.',
   );
   return out.join('\n');

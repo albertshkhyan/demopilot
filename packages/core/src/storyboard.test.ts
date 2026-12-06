@@ -4,8 +4,10 @@ import {
   EDITORIAL,
   buildStoryboard,
   clipDurationMs,
+  hookLine,
   reviewStoryboard,
   siteNameFrom,
+  spoken,
 } from './storyboard.js';
 
 const timeline = (
@@ -181,6 +183,29 @@ describe('reviewStoryboard', () => {
     const rules = reviewStoryboard(slow).map((i) => i.rule);
     expect(rules).toContain('rehook-gap');
     expect(rules).toContain('max-transitions');
+  });
+
+  it('writes a spoken line per beat: short promises on the hook, captions, and a sign-off', () => {
+    const board = buildStoryboard(
+      input(
+        timeline('recordings/session.webm', [
+          seg('route', '/', 500, 3500, 'Shop — Fresh bread daily'),
+          seg('flow', 'add-to-cart', 4000, 9000),
+        ]),
+      ),
+    );
+    expect(board.beats.map((b) => b.narration)).toEqual([
+      'Fresh bread daily.',
+      '', // same as the hook: not repeated
+      'Add to cart.',
+      '', // no project name to sign off with
+    ]);
+    expect(hookLine('Acme', 'Ship it.')).toBe('Ship it.');
+    expect(hookLine('Acme', 'one two three four five six seven eight nine ten eleven')).toBe(
+      'Acme.',
+    );
+    expect(spoken('  Hello   world ')).toBe('Hello world.');
+    expect(spoken('Really?')).toBe('Really?');
   });
 
   it('uses the requested transition style, and warns when styles are mixed', () => {

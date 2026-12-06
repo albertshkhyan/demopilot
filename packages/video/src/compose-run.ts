@@ -1,20 +1,23 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CaptureTimelineSchema,
   FeatureReportSchema,
+  NarrationScriptSchema,
   ProjectAnalysisSchema,
   QaReportSchema,
   RunManifestSchema,
   SCHEMA_VERSION,
   StoryboardSchema,
   type FeatureReport,
+  type NarrationScript,
   type QaReport,
   type RunManifest,
   type Storyboard,
   type StoryboardIssue,
   type Transition,
   type VideoFormat,
+  type VoiceEngineId,
 } from '@demopilot/contracts';
 import {
   DemoPilotError,
@@ -26,7 +29,17 @@ import {
 } from '@demopilot/core';
 import type { Logger } from '@demopilot/logger';
 import { composeVideos, type ComposedVideo } from './compose.js';
-import { probe } from './ffmpeg.js';
+import { measureLoudness, probe, runTool } from './ffmpeg.js';
+import {
+  LOUDNESS,
+  cleanLine,
+  createVoiceEngine,
+  fitNarration,
+  mixArgs,
+  muxArgs,
+  normalizeLoudness,
+} from './narration.js';
+import { expectedDurationMs } from './compose.js';
 
 export interface ComposeRunOptions {
   readonly runDir: string;
@@ -38,6 +51,13 @@ export interface ComposeRunOptions {
   readonly transition?: Transition;
   /** false: never render shader transitions with WebGL; use the xfade fallback. */
   readonly webgl?: boolean;
+  /** Speak the storyboard's narration lines (default true when an engine is available). */
+  readonly narration?: boolean;
+  /** Speech engine: 'auto' (default) picks Kokoro, then say, then espeak-ng. */
+  readonly voiceEngine?: 'auto' | VoiceEngineId;
+  readonly voice?: string;
+  /** Environment used to find speech engines (default process.env). */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly toolVersion: string;
   readonly log: Logger;
   readonly signal?: AbortSignal;
@@ -50,6 +70,10 @@ export interface ComposeRunResult {
   readonly issues: readonly StoryboardIssue[];
   readonly videos: readonly ComposedVideo[];
   readonly qa: QaReport;
+  /** Present when the videos are narrated. */
+  readonly narration?: NarrationScript;
+  /** Why the videos are silent, when they are. */
+  readonly silentReason?: string;
 }
 
 async function readJson(path: string): Promise<unknown> {
@@ -107,7 +131,7 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
 
   const tracker = new RunTracker(runDir, manifest.runId, manifest.projectRoot, log, now, manifest);
 
-  const { storyboard, issues } = await tracker.stage(
+  const { storyboard: drafted, issues: draftIssues } = await tracker.stage(
     'storyboard',
     async () => {
       const board =
@@ -138,6 +162,122 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
       `${r.storyboard.beats.length} beats${options.storyboard ? ' (from your file)' : ''}; ${r.issues.length} editorial warning(s)`,
   );
 
+  // script → voice-over: speak each beat's line, then fit the storyboard around it.
+  let storyboard = drafted;
+  let issues = draftIssues;
+  let narration: NarrationScript | undefined;
+  let narrationAudio: string | undefined;
+  let silentReason: string | undefined;
+  const lines = storyboard.beats
+    .map((b, index) => ({ index, beat: b.id, text: (b.narration ?? '').trim() }))
+    .filter((l) => l.text);
+  const engine =
+    options.narration === false || !lines.length
+      ? undefined
+      : await createVoiceEngine({
+          engine: options.voiceEngine ?? 'auto',
+          ...(options.voice !== undefined ? { voice: options.voice } : {}),
+          ...(options.env ? { env: options.env } : {}),
+        });
+  if (options.narration === false) silentReason = 'Narration was turned off (--no-narration).';
+  else if (!lines.length) silentReason = 'The storyboard has no narration lines.';
+  else if (!engine)
+    silentReason =
+      'No local speech engine was found (Kokoro, say or espeak-ng; see docs/narration.md).';
+
+  if (!engine) {
+    await tracker.skip('script', silentReason ?? 'no narration');
+    await tracker.skip('voice-over', silentReason ?? 'no narration');
+  } else {
+    await tracker.stage(
+      'script',
+      () => Promise.resolve(lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0)),
+      (n) => `${lines.length} lines, ${n} words, from the storyboard`,
+    );
+    const result = await tracker.stage(
+      'voice-over',
+      async () => {
+        const dir = join(runDir, 'audio');
+        const work = join(dir, '.work');
+        await rm(work, { recursive: true, force: true });
+        await mkdir(work, { recursive: true });
+        const raw = lines.map((l, k) => ({
+          text: l.text,
+          out: join(work, `raw-${k}.${engine.id === 'say' ? 'aiff' : 'wav'}`),
+        }));
+        log.info('speaking narration', {
+          engine: engine.id,
+          voice: engine.voice,
+          lines: lines.length,
+        });
+        const meta = await engine.synthesize(raw, work, options.signal);
+        const lineMs = new Map<number, number>();
+        const clean: string[] = [];
+        for (const [k, l] of lines.entries()) {
+          const out = join(work, `line-${k}.wav`);
+          lineMs.set(l.index, await cleanLine(raw[k]?.out ?? '', out, options.signal));
+          clean.push(out);
+        }
+        const fit = fitNarration(storyboard.beats, lineMs);
+        const fitted: Storyboard = { ...storyboard, beats: fit.beats };
+        const totalMs = expectedDurationMs(fitted.beats);
+        const mixed = join(work, 'mix.wav');
+        await runTool(
+          'ffmpeg',
+          mixArgs(
+            fit.placements.map((p) => ({
+              path: clean[lines.findIndex((l) => l.index === p.index)] ?? '',
+              placement: p,
+            })),
+            totalMs,
+            mixed,
+          ),
+          options.signal ? { signal: options.signal } : {},
+        );
+        const audio = join(dir, 'narration.wav');
+        const loudness = await normalizeLoudness(mixed, audio, options.signal);
+        await rm(work, { recursive: true, force: true });
+        const script = NarrationScriptSchema.parse({
+          schemaVersion: SCHEMA_VERSION,
+          generatedAt: now().toISOString(),
+          engine: {
+            id: engine.id,
+            voice: engine.voice,
+            ...(meta.version ? { version: meta.version } : {}),
+          },
+          lines: fit.placements.map((p) => ({
+            beat: fitted.beats[p.index]?.id ?? '',
+            text: fitted.beats[p.index]?.narration ?? '',
+            startMs: p.startMs,
+            durationMs: p.durationMs,
+            tempo: p.tempo,
+          })),
+          loudness,
+          audio: 'audio/narration.wav',
+        });
+        // The storyboard on disk is the one the video is cut to.
+        await writeJsonAtomic(join(runDir, 'storyboard.json'), fitted);
+        await writeJsonAtomic(join(runDir, 'narration.json'), script);
+        await tracker.addArtifact('narration-audio', audio);
+        await tracker.addArtifact('narration-script', join(runDir, 'narration.json'));
+        return { fitted, script, audio, warnings: fit.warnings };
+      },
+      (r) =>
+        `${r.script.lines.length} lines spoken with ${r.script.engine.id} (${r.script.engine.voice}); ${r.script.loudness.integratedLufs.toFixed(1)} LUFS, true peak ${r.script.loudness.truePeakDb.toFixed(1)} dBTP`,
+    );
+    storyboard = result.fitted;
+    narration = result.script;
+    narrationAudio = result.audio;
+    issues = [
+      ...reviewStoryboard(storyboard),
+      ...result.warnings.map((message) => ({
+        severity: 'warning' as const,
+        rule: 'narration-fit',
+        message,
+      })),
+    ];
+  }
+
   const videos = await tracker.stage(
     'composition',
     async () => {
@@ -151,6 +291,15 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
         ...(options.webgl !== undefined ? { webgl: options.webgl } : {}),
       });
       for (const v of made) {
+        if (narrationAudio) {
+          const voiced = v.path.replace(/\.mp4$/, '.voiced.mp4');
+          await runTool(
+            'ffmpeg',
+            muxArgs(v.path, narrationAudio, voiced),
+            options.signal ? { signal: options.signal } : {},
+          );
+          await rename(voiced, v.path);
+        }
         await tracker.addArtifact('composed-video', v.path);
         await tracker.addArtifact('contact-sheet', v.contactSheet);
       }
@@ -181,12 +330,28 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
             passed: true,
             detail: v.transitions.detail,
           },
-          {
-            name: 'no-audio-yet',
-            passed: !info.audio,
-            detail: 'Narration is not implemented yet; the video is silent.',
-          },
+          narration
+            ? {
+                name: 'audio',
+                passed: info.audio,
+                detail: `Narration by ${narration.engine.id} (${narration.engine.voice}).`,
+              }
+            : {
+                name: 'audio',
+                passed: !info.audio,
+                detail: `Silent: ${silentReason ?? 'no narration'}`,
+              },
         ];
+        if (narration && info.audio) {
+          const m = await measureLoudness(v.path, options.signal);
+          checks.push({
+            name: 'loudness',
+            passed:
+              Math.abs(m.integrated - LOUDNESS.integratedLufs) <= LOUDNESS.toleranceLu &&
+              m.truePeak <= LOUDNESS.maxTruePeakDb,
+            detail: `${m.integrated.toFixed(1)} LUFS, true peak ${m.truePeak.toFixed(1)} dBTP (target ${LOUDNESS.integratedLufs} LUFS, peak ≤ ${LOUDNESS.maxTruePeakDb} dBTP)`,
+          });
+        }
         entries.push({
           format: v.format,
           path: `video/demo-${v.format}.mp4`,
@@ -220,5 +385,13 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
       `${r.videos.length} video(s) checked; review the contact sheets before publishing (${r.storyboardIssues.length} editorial warning(s))`,
   );
   await tracker.persist();
-  return { manifest: tracker.manifest, storyboard, issues, videos, qa };
+  return {
+    manifest: tracker.manifest,
+    storyboard,
+    issues,
+    videos,
+    qa,
+    ...(narration ? { narration } : {}),
+    ...(silentReason ? { silentReason } : {}),
+  };
 }

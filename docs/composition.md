@@ -21,7 +21,8 @@ Requires FFmpeg (`pnpm demopilot doctor` checks it) and Playwright's Chromium.
 In the run directory:
 
 - `storyboard.json`: the beat map. Edit it and re-run `compose --storyboard storyboard.json`.
-- `video/demo-landscape.mp4`, `video/demo-vertical.mp4`: silent H.264 (narration is not implemented yet).
+- `video/demo-landscape.mp4`, `video/demo-vertical.mp4`: H.264 with narration as AAC (see [narration.md](narration.md)), or silent when no speech engine is available.
+- `narration.json`, `audio/narration.wav`: the spoken lines, their timing and loudness.
 - `video/contact-*.png`: 12 frames per video. Look at them before publishing.
 - `qa-report.json`: automated checks and editorial warnings.
 
@@ -34,6 +35,7 @@ Each beat has:
 - `purpose`
 - `durationMs`
 - `caption` (≤ 90 characters; keep it under 60)
+- `narration` (optional, ≤ 300 characters): spoken over the beat
 - `transitionIn` (`cut`, `fade`, `zoomin`, `circleopen`, `dissolve`, `noise-dissolve`, `zoom-warp`, `lens`)
 - a `visual`, one of:
   - `card`: a title card with a subtitle
@@ -96,7 +98,7 @@ If WebGL is unavailable or a shader fails, DemoPilot uses the `xfade` fallback. 
 
 ## Not implemented yet
 
-- Narration and music: videos are silent.
+- Music and subtitles (narration is implemented: [narration.md](narration.md)).
 - Transition sounds (a whoosh on the transition midpoint).
 - Cursor highlights and zoom-to-click.
 - Square (1:1) export and thumbnails.

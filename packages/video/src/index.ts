@@ -17,7 +17,31 @@ export {
   type ComposeRunOptions,
   type ComposeRunResult,
 } from './compose-run.js';
-export { getFfmpegStatus, probe, runTool, type FfmpegStatus } from './ffmpeg.js';
+export {
+  getFfmpegStatus,
+  measureLoudness,
+  probe,
+  runProcess,
+  runTool,
+  type FfmpegStatus,
+} from './ffmpeg.js';
+export {
+  DEFAULT_VOICES,
+  LOUDNESS,
+  NARRATION_TIMING,
+  beatStartsMs,
+  cleanLine,
+  createVoiceEngine,
+  detectVoiceEngines,
+  fitNarration,
+  kokoroPaths,
+  mixArgs,
+  muxArgs,
+  normalizeLoudness,
+  type Placement,
+  type VoiceEngine,
+  type VoiceEngineStatus,
+} from './narration.js';
 export { coverSize, formatSpec, type Box, type FormatSpec } from './layout.js';
 export {
   SHADERS,

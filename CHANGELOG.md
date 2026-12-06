@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Narration for `compose` (ADR-0011, `docs/narration.md`). Videos are now narrated with a local speech engine.
+  - Each storyboard beat has an editable `narration` line.
+  - Speech engines: Kokoro through `kokoro-onnx` (preferred), macOS `say` or `espeak-ng`. Nothing is sent over the network.
+  - Lines are fitted to their beats: cards and stills are lengthened, clips slowed (≥ 0.75×), lines sped up (≤ 1.2×).
+  - The mix is normalised to −14 LUFS and muxed as AAC.
+  - New `script` and `voice-over` stages, and new artifacts `narration.json` and `audio/narration.wav`.
+  - QA checks the loudness of the final video.
+- `compose` options: `--voice-engine`, `--voice` and `--no-narration`. `doctor` reports speech engines. Without an engine the video stays silent and the output says why.
+
 - Shader transitions for `compose`: `--transitions noise-dissolve|zoom-warp|lens`.
   - These are Curio Thread Studio's original GLSL shaders, rendered in headless Chromium with WebGL (SwiftShader, no GPU needed) over the moving frames of both shots.
   - Without WebGL, or with `--no-webgl`, they fall back to FFmpeg `xfade` (`dissolve`, `zoomin`, `circleopen`) with identical timing.

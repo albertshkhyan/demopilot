@@ -21,7 +21,9 @@ export type DemoPilotErrorCode =
   | 'AI_OUTPUT_INVALID'
   | 'COMPOSE_UNAVAILABLE'
   | 'COMPOSE_INVALID'
-  | 'COMPOSE_FAILED';
+  | 'COMPOSE_FAILED'
+  | 'NARRATION_UNAVAILABLE'
+  | 'NARRATION_FAILED';
 
 /** Predictable, user-facing error with a stable machine-readable code. */
 export class DemoPilotError extends Error {

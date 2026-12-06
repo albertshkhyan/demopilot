@@ -43,8 +43,8 @@ jobs:
       - name: Install Chromium for Playwright
         run: node packages/recorder/node_modules/playwright/cli.js install --with-deps chromium
 
-      - name: Install FFmpeg (for demopilot compose)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install FFmpeg and espeak-ng (for demopilot compose and narration)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
 
       # Fails if Chromium is missing, so browser tests can never be silently skipped in CI.
       - run: node apps/cli/dist/index.js doctor
@@ -53,6 +53,7 @@ jobs:
         env:
           DEMOPILOT_REQUIRE_DOCKER: '1' # the sandbox integration test must run, never skip
           DEMOPILOT_REQUIRE_FFMPEG: '1' # composition tests must run, never skip
+          DEMOPILOT_REQUIRE_VOICE: '1' # narration tests must run, never skip
 
       - name: Smoke test — capture the example app through the real CLI
         if: matrix.node == 22

@@ -68,6 +68,8 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
     expect(byStatus('skipped')).toEqual([
       'exploration',
       'storyboard',
+      'script',
+      'voice-over',
       'composition',
       'quality-validation',
     ]);
@@ -75,8 +77,6 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
       'feature-identification',
       'marketing-strategy',
       'interaction-planning',
-      'script',
-      'voice-over',
     ]);
 
     // Persisted manifest is valid and matches; the app was stopped.

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CaptureTimelineSchema,
   QaReportSchema,
+  NarrationScriptSchema,
   RunManifestSchema,
   type Beat,
   type CaptureTimeline,
@@ -20,7 +21,15 @@ import {
   transitionSeconds,
 } from './compose.js';
 import { composeRun, readStoryboard } from './compose-run.js';
-import { getFfmpegStatus, probe, runTool } from './ffmpeg.js';
+import { getFfmpegStatus, measureLoudness, probe, runTool } from './ffmpeg.js';
+import {
+  NARRATION_TIMING,
+  beatStartsMs,
+  createVoiceEngine,
+  detectVoiceEngines,
+  fitNarration,
+  mixArgs,
+} from './narration.js';
 import { coverSize, formatSpec } from './layout.js';
 import { OverlayRenderer, captionHtml, cardHtml, escapeHtml, frameHtml } from './overlays.js';
 import {
@@ -211,6 +220,15 @@ if (process.env['DEMOPILOT_REQUIRE_FFMPEG'] === '1' && !ffmpeg.available) {
   );
 }
 
+const voice = ffmpeg.available
+  ? (await createVoiceEngine({ engine: 'auto' }).catch(() => undefined))?.id
+  : undefined;
+if (process.env['DEMOPILOT_REQUIRE_VOICE'] === '1' && !voice) {
+  throw new Error(
+    `DEMOPILOT_REQUIRE_VOICE=1 but no speech engine works: ${JSON.stringify(await detectVoiceEngines())}`,
+  );
+}
+
 describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
   'composeRun (requires FFmpeg and Chromium)',
   () => {
@@ -283,6 +301,7 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
       const result = await composeRun({
         runDir,
         formats: ['landscape', 'vertical'],
+        narration: false,
         toolVersion: 'test',
         log: silentLogger,
       });
@@ -333,6 +352,7 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
           formats: ['landscape'],
           transition: 'zoom-warp',
           webgl,
+          narration: false,
           toolVersion: 'test',
           log: silentLogger,
         });
@@ -348,6 +368,54 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
       }
     }, 180_000);
 
+    it.skipIf(!voice)(
+      'narrates: speaks each line, fits the beats, mixes to -14 LUFS',
+      async () => {
+        const result = await composeRun({
+          runDir,
+          formats: ['vertical'],
+          toolVersion: 'test',
+          log: silentLogger,
+        });
+        const script = NarrationScriptSchema.parse(
+          JSON.parse(await readFile(join(runDir, 'narration.json'), 'utf8')),
+        );
+        expect(result.narration?.engine.id).toBe(voice);
+        expect(script.lines.map((l) => l.beat)).toEqual(
+          result.storyboard.beats.filter((b) => b.narration).map((b) => b.id),
+        );
+        // Lines never overlap and stay inside the video.
+        const total = expectedDurationMs(result.storyboard.beats);
+        script.lines.forEach((l, i) => {
+          const next = script.lines[i + 1];
+          if (next) expect(l.startMs + l.durationMs).toBeLessThanOrEqual(next.startMs);
+          expect(l.startMs + l.durationMs).toBeLessThanOrEqual(total);
+        });
+        const info = await probe(join(runDir, 'video', 'demo-vertical.mp4'));
+        expect(info.audio).toBe(true);
+        expect(Math.abs(info.durationMs - total)).toBeLessThan(250);
+        const loud = await measureLoudness(join(runDir, 'video', 'demo-vertical.mp4'));
+        expect(Math.abs(loud.integrated + 14)).toBeLessThanOrEqual(1.5);
+        expect(loud.truePeak).toBeLessThanOrEqual(-1);
+        expect(result.qa.videos[0]?.checks.map((c) => [c.name, c.passed])).toContainEqual([
+          'loudness',
+          true,
+        ]);
+        const manifest = RunManifestSchema.parse(
+          JSON.parse(await readFile(join(runDir, 'run-manifest.json'), 'utf8')),
+        );
+        expect(
+          manifest.stages
+            .filter((s) => ['script', 'voice-over'].includes(s.id))
+            .map((s) => s.status),
+        ).toEqual(['succeeded', 'succeeded']);
+        expect(manifest.artifacts.map((a) => a.kind)).toEqual(
+          expect.arrayContaining(['narration-audio', 'narration-script']),
+        );
+      },
+      300_000,
+    );
+
     it('uses an edited storyboard, and refuses one that breaks the rules or leaves the run', async () => {
       const board = await readStoryboard(join(runDir, 'storyboard.json'));
       const edited = {
@@ -360,6 +428,7 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
         runDir,
         formats: ['landscape'],
         storyboard: edited,
+        narration: false,
         toolVersion: 'test',
         log: silentLogger,
       });
@@ -477,3 +546,94 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
     }, 120_000);
   },
 );
+
+describe('narration timing', () => {
+  const still = (id: string, ms: number, transitionIn: Beat['transitionIn'] = 'cut'): Beat => ({
+    id,
+    purpose: 'REHOOK',
+    durationMs: ms,
+    caption: '',
+    visual: { type: 'still', path: 'screenshots/a.png' },
+    transitionIn,
+  });
+  const clipBeat = (id: string, span: number, speed: number): Beat => ({
+    id,
+    purpose: 'REVEAL',
+    durationMs: Math.round(span / speed),
+    caption: '',
+    visual: { type: 'clip', startMs: 0, endMs: span, speed },
+    transitionIn: 'cut',
+  });
+  const T = NARRATION_TIMING;
+
+  it('lengthens cards and stills so the line fits with a lead and a breath', () => {
+    const beats = [card('hook', 2500), still('a', 2500, 'fade'), card('loop', 2000)];
+    const fit = fitNarration(beats, new Map([[1, 3000]]));
+    expect(fit.beats[1]?.durationMs).toBe(T.transitionMs + T.leadMs + 3000 + T.gapMs);
+    expect(fit.beats[0]?.durationMs).toBe(2500); // no line: untouched
+    expect(fit.placements).toEqual([
+      { index: 1, startMs: 2500 - 400 + 400 + T.leadMs, durationMs: 3000, tempo: 1 },
+    ]);
+    expect(fit.warnings).toEqual([]);
+  });
+
+  it('slows recordings no further than 0.75x, then speeds the line up, then warns', () => {
+    const slowed = fitNarration([clipBeat('c', 3000, 1.5)], new Map([[0, 2000]]));
+    const v = slowed.beats[0]?.visual;
+    expect(v?.type === 'clip' && v.speed).toBe(1.2); // 3000 / 2500 ms needed
+    expect(slowed.beats[0]?.durationMs).toBe(2500);
+    expect(slowed.placements[0]?.tempo).toBe(1);
+
+    const tight = fitNarration([clipBeat('c', 1500, 1)], new Map([[0, 1700]]));
+    expect(tight.beats[0]?.durationMs).toBe(2000); // 0.75x floor
+    expect(tight.placements[0]?.tempo).toBeCloseTo(1700 / (2000 - T.leadMs - T.gapMs), 2);
+    expect(tight.warnings).toEqual([]);
+
+    const over = fitNarration([clipBeat('c', 1500, 1)], new Map([[0, 4000]]));
+    expect(over.placements[0]?.tempo).toBe(T.maxTempo);
+    expect(over.warnings[0]).toMatch(/Narration on c runs \d+ ms past its beat/);
+  });
+
+  it('places lines on the final timeline, after transitions, without overlap', () => {
+    const beats = [card('hook', 3000), still('a', 3000, 'zoom-warp'), still('b', 3000)];
+    expect(beatStartsMs(beats)).toEqual([0, 2600, 5600]);
+    const fit = fitNarration(
+      beats,
+      new Map([
+        [0, 2000],
+        [1, 1000],
+        [2, 1000],
+      ]),
+    );
+    expect(fit.placements.map((p) => p.startMs)).toEqual([150, 2600 + 400 + 150, 5600 + 150]);
+  });
+
+  it('mixes lines at their start with tempo changes, padded to the video length', () => {
+    const args = mixArgs(
+      [
+        { path: 'a.wav', placement: { index: 0, startMs: 150, durationMs: 900, tempo: 1 } },
+        { path: 'b.wav', placement: { index: 2, startMs: 4000, durationMs: 800, tempo: 1.1 } },
+      ],
+      9000,
+      'mix.wav',
+    );
+    const graph = args[args.indexOf('-filter_complex') + 1] ?? '';
+    expect(graph).toContain('[0:a]aresample=48000,adelay=150:all=1[l0]');
+    expect(graph).toContain('[1:a]aresample=48000,atempo=1.1,adelay=4000:all=1[l1]');
+    expect(graph).toContain(
+      '[l0][l1]amix=inputs=2:normalize=0:dropout_transition=0,apad,atrim=0:9.000[mix]',
+    );
+  });
+
+  it('refuses unknown engines and odd voice names', async () => {
+    await expect(
+      createVoiceEngine({ engine: 'espeak-ng', env: { PATH: '/nonexistent' } }),
+    ).rejects.toMatchObject({ code: 'NARRATION_UNAVAILABLE' });
+    expect(
+      await createVoiceEngine({
+        engine: 'auto',
+        env: { PATH: '/nonexistent', DEMOPILOT_KOKORO_DIR: '/nonexistent' },
+      }),
+    ).toBeUndefined();
+  });
+});
