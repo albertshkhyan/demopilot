@@ -35,6 +35,7 @@ function testIO(cwd: string, interactive = false, answer = false): TestIO {
 const noBrowserDeps: CliDeps = {
   createRecorder: () => Promise.reject(new Error('recorder must not be created in this test')),
   browserStatus: () => Promise.resolve({ installed: false, executablePath: '/nowhere' }),
+  ffmpegStatus: () => Promise.resolve({ available: false, missing: ['test'] }),
   dockerStatus: () => Promise.resolve({ available: false, reason: 'test' }),
 };
 
@@ -315,6 +316,20 @@ describe('demopilot CLI', () => {
     const io = testIO(cwd);
     expect(await runCli(['doctor'], io, noBrowserDeps)).toBe(1);
     expect(io.stdout).toMatch(/✗ Playwright Chromium/);
+    expect(io.stdout).toMatch(/! FFmpeg \(optional\)\s+test — needed only for demopilot compose/);
+  });
+
+  it('compose explains how to get FFmpeg, and needs a run', async () => {
+    const io = testIO(cwd);
+    expect(await runCli(['compose'], io, noBrowserDeps)).toBe(1);
+    expect(io.stderr).toContain('FFmpeg is required for compose');
+    const withFfmpeg: CliDeps = {
+      ...noBrowserDeps,
+      ffmpegStatus: () => Promise.resolve({ available: true, missing: [] }),
+    };
+    const none = testIO(cwd);
+    expect(await runCli(['compose'], none, withFfmpeg)).toBe(1);
+    expect(none.stderr).toContain('No runs found. Run demopilot capture first.');
   });
 
   it('--help and --version succeed', async () => {

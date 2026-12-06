@@ -1,9 +1,15 @@
 import { createWriteStream } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, parse, resolve } from 'node:path';
+import { join, parse, relative, resolve } from 'node:path';
 import { finished } from 'node:stream/promises';
-import type { ExecutionPlan, ProjectAnalysis, RunManifest } from '@demopilot/contracts';
+import {
+  CaptureTimelineSchema,
+  SCHEMA_VERSION,
+  type ExecutionPlan,
+  type ProjectAnalysis,
+  type RunManifest,
+} from '@demopilot/contracts';
 import type { Logger } from '@demopilot/logger';
 import { analyzeProject, displayPath } from '@demopilot/project-analyzer';
 import { createRunId, runsDir, writeJsonAtomic } from './artifacts.js';
@@ -14,7 +20,7 @@ import { createLauncher, type Launcher } from './launcher.js';
 import { findExecutable } from './process.js';
 import { getDockerStatus } from './sandbox/docker.js';
 import type { CaptureResult, Recorder } from './recorder.js';
-import { RunTracker } from './run-tracker.js';
+import { COMPOSE_STAGES, RunTracker } from './run-tracker.js';
 
 export interface ApprovalRequest {
   readonly plan: ExecutionPlan;
@@ -245,11 +251,32 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
           `${r.files.length} file(s) from ${r.pages.length} page(s); ${r.blockedRequests} external request(s) blocked`,
       );
 
+      for (const id of COMPOSE_STAGES) {
+        await tracker.skip(id, 'runs separately: demopilot compose');
+      }
+
       await tracker.stage(
         'export',
         async () => {
           for (const file of capture.files)
             await tracker.addArtifact(file.kind === 'video' ? 'video' : 'screenshot', file.path);
+          if (capture.timeline) {
+            const path = join(runDir, 'capture-timeline.json');
+            const video = capture.files.find((f) => f.kind === 'video');
+            await writeJsonAtomic(
+              path,
+              CaptureTimelineSchema.parse({
+                schemaVersion: SCHEMA_VERSION,
+                video: video ? relative(runDir, video.path) : null,
+                viewport: recordStep.viewport,
+                segments: capture.timeline.map((s) => ({
+                  ...s,
+                  screenshots: s.screenshots.map((p) => relative(runDir, p)),
+                })),
+              }),
+            );
+            await tracker.addArtifact('capture-timeline', path);
+          }
           return capture.files.length;
         },
         (n) => `${n} media artifact(s) recorded in run-manifest.json`,

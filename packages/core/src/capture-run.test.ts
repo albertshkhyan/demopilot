@@ -65,8 +65,19 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
       'recording',
       'export',
     ]);
-    expect(byStatus('skipped')).toEqual(['exploration']);
-    expect(byStatus('not_implemented')).toHaveLength(8);
+    expect(byStatus('skipped')).toEqual([
+      'exploration',
+      'storyboard',
+      'composition',
+      'quality-validation',
+    ]);
+    expect(byStatus('not_implemented')).toEqual([
+      'feature-identification',
+      'marketing-strategy',
+      'interaction-planning',
+      'script',
+      'voice-over',
+    ]);
 
     // Persisted manifest is valid and matches; the app was stopped.
     const persisted = RunManifestSchema.parse(

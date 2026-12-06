@@ -41,8 +41,22 @@ export interface CapturedPage {
   readonly title: string;
 }
 
+/** When a route or flow was on screen, in ms since the session recording started. */
+export interface CapturedSegment {
+  readonly kind: 'route' | 'flow';
+  readonly label: string;
+  readonly route: string;
+  readonly title: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  /** Absolute paths of screenshots taken during the segment. */
+  readonly screenshots: readonly string[];
+}
+
 export interface CaptureResult {
   readonly files: readonly CapturedFile[];
+  /** Optional: recorders that record video should report segment timings for composition. */
+  readonly timeline?: readonly CapturedSegment[];
   readonly pages: readonly CapturedPage[];
   /** Requests the browser aborted because they targeted non-loopback hosts. */
   readonly blockedRequests: number;

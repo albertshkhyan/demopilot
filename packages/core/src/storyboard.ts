@@ -1,0 +1,301 @@
+import {
+  SCHEMA_VERSION,
+  StoryboardSchema,
+  type Beat,
+  type BeatPurpose,
+  type CaptureTimeline,
+  type FeatureReport,
+  type ProjectAnalysis,
+  type Storyboard,
+  type StoryboardIssue,
+  type TimelineSegment,
+} from '@demopilot/contracts';
+
+/*
+ * Editorial rules for demo videos. They come from the Curio Thread Studio short-video
+ * playbook (contributed under Apache-2.0) and are working heuristics, not platform facts:
+ * - frame 0 states the hook; the promise is clear within ~2 s
+ * - every beat has a purpose (HOOK, SETUP, REHOOK, REVEAL, PAYOFF, LOOP) or it is cut
+ * - a new question or twist roughly every 5–8 s, a visual change every 2–3 s
+ * - hard cuts by default; transitions are earned on reveals, at most three per video
+ * - the payoff lands in the last third, never in the final half-second
+ * - the last beat loops back to the first
+ */
+export const EDITORIAL = {
+  hookMs: 2500,
+  maxHookMs: 3000,
+  endCardMs: 2200,
+  stillMs: 2500,
+  maxStillMs: 3500,
+  maxRouteMs: 5000,
+  maxFlowMs: 8000,
+  maxSpeed: 2.5,
+  minClipMs: 2000,
+  maxTransitions: 3,
+  maxBeatGapMs: 8000,
+  minTotalMs: 10_000,
+  maxTotalMs: 90_000,
+  maxCaptionChars: 60,
+} as const;
+
+const clip = (text: string, max: number): string =>
+  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+
+function displayName(analysis: ProjectAnalysis | undefined): string {
+  const bare = (analysis?.project.name ?? '')
+    .replace(/^@[^/]+\//, '')
+    .replace(/[-_]+/g, ' ')
+    .trim();
+  return bare ? bare.replace(/\b\w/g, (c) => c.toUpperCase()) : 'This project';
+}
+
+const pathOf = (route: string): string => route.split(/[?#]/)[0] ?? route;
+
+function featureFor(segment: TimelineSegment, features: FeatureReport | undefined) {
+  return features?.features.find((f) =>
+    f.suggestedRoutes.some((r) => pathOf(r) === pathOf(segment.route)),
+  );
+}
+
+function captionFor(segment: TimelineSegment, features: FeatureReport | undefined): string {
+  const feature = featureFor(segment, features);
+  if (feature) return clip(feature.name, EDITORIAL.maxCaptionChars);
+  if (segment.kind === 'flow') {
+    const words = segment.label.replace(/[-_]+/g, ' ').trim();
+    return clip(words.charAt(0).toUpperCase() + words.slice(1), EDITORIAL.maxCaptionChars);
+  }
+  // Page titles often end in " — Site name"; the first part is the useful one.
+  const title = segment.title.split(/\s+[—|–-]\s+/).filter(Boolean);
+  return clip(
+    title.length > 1 ? (title[1] ?? '') : (title[0] ?? segment.route),
+    EDITORIAL.maxCaptionChars,
+  );
+}
+
+export interface StoryboardInput {
+  readonly runId: string;
+  readonly timeline: CaptureTimeline;
+  readonly analysis?: ProjectAnalysis;
+  readonly features?: FeatureReport;
+  readonly toolVersion: string;
+  readonly now?: () => Date;
+}
+
+/** Build a beat map from a capture. Deterministic: no AI involved. */
+export function buildStoryboard(input: StoryboardInput): Storyboard {
+  const name = displayName(input.analysis);
+  const lead = input.features?.features[0];
+  const promise = clip(
+    lead?.userValue ||
+      input.features?.audience ||
+      input.analysis?.project.description ||
+      `A quick tour of ${name}.`,
+    160,
+  );
+
+  const segments = input.timeline.segments.slice(0, 36);
+  const lastFlow = segments.map((s) => s.kind).lastIndexOf('flow');
+  const payoffIndex = lastFlow >= 0 ? lastFlow : segments.length - 1;
+  let transitions = 0;
+
+  const beats: Beat[] = [
+    {
+      id: 'hook',
+      purpose: 'HOOK',
+      durationMs: EDITORIAL.hookMs,
+      caption: '',
+      visual: { type: 'card', title: clip(name, 80), subtitle: promise },
+      transitionIn: 'cut',
+    },
+  ];
+
+  segments.forEach((segment, i) => {
+    const purpose: BeatPurpose =
+      i === payoffIndex
+        ? 'PAYOFF'
+        : segment.kind === 'flow'
+          ? 'REVEAL'
+          : i === 0
+            ? 'SETUP'
+            : 'REHOOK';
+    const earned =
+      (purpose === 'REVEAL' || purpose === 'PAYOFF') && transitions < EDITORIAL.maxTransitions - 1;
+    if (earned) transitions++;
+    const base = {
+      id: `${segment.kind}-${i + 1}`,
+      purpose,
+      caption: captionFor(segment, input.features),
+      transitionIn: earned ? ('fade' as const) : ('cut' as const),
+    };
+    const length = segment.endMs - segment.startMs;
+    if (input.timeline.video && length >= EDITORIAL.minClipMs) {
+      const cap = segment.kind === 'flow' ? EDITORIAL.maxFlowMs : EDITORIAL.maxRouteMs;
+      // Round the speed first: durationMs must equal (end - start) / speed exactly.
+      const speed = Math.round(Math.min(EDITORIAL.maxSpeed, Math.max(1, length / cap)) * 100) / 100;
+      // Beyond the speed limit, keep the end of the span: that is where results appear.
+      const kept = Math.min(length, Math.round(cap * speed));
+      const startMs = segment.endMs - kept;
+      beats.push({
+        ...base,
+        durationMs: Math.round(kept / speed),
+        visual: {
+          type: 'clip',
+          startMs,
+          endMs: segment.endMs,
+          speed: Math.round(speed * 100) / 100,
+        },
+      });
+    } else {
+      const shots = segment.screenshots.length ? segment.screenshots : [];
+      shots.slice(0, 3).forEach((path, k) => {
+        beats.push({
+          ...base,
+          id: shots.length > 1 ? `${base.id}-${k + 1}` : base.id,
+          transitionIn: k === 0 ? base.transitionIn : 'cut',
+          durationMs: EDITORIAL.stillMs,
+          visual: { type: 'still', path },
+        });
+      });
+    }
+  });
+
+  beats.push({
+    id: 'loop',
+    purpose: 'LOOP',
+    durationMs: EDITORIAL.endCardMs,
+    caption: '',
+    visual: { type: 'card', title: clip(name, 80), subtitle: promise },
+    transitionIn: transitions < EDITORIAL.maxTransitions ? 'fade' : 'cut',
+  });
+
+  return StoryboardSchema.parse({
+    schemaVersion: SCHEMA_VERSION,
+    generatedAt: (input.now ?? (() => new Date()))().toISOString(),
+    tool: { name: 'demopilot', version: input.toolVersion },
+    runId: input.runId,
+    title: clip(name, 80),
+    promise,
+    beats: beats.slice(0, 40),
+  });
+}
+
+/** Clip beats must last exactly (end - start) / speed; the composer relies on it. */
+export function clipDurationMs(visual: { startMs: number; endMs: number; speed: number }): number {
+  return Math.round((visual.endMs - visual.startMs) / visual.speed);
+}
+
+/** Check a storyboard (generated or hand-edited) against the editorial rules. */
+export function reviewStoryboard(board: Storyboard): StoryboardIssue[] {
+  const issues: StoryboardIssue[] = [];
+  const add = (
+    severity: StoryboardIssue['severity'],
+    rule: string,
+    message: string,
+    beat?: string,
+  ) => issues.push({ severity, rule, message, ...(beat ? { beat } : {}) });
+
+  const first = board.beats[0];
+  if (first?.purpose !== 'HOOK')
+    add('error', 'hook-first', 'The first beat must be the HOOK.', first?.id);
+  else if (first.visual.type !== 'card' && !first.caption)
+    add('error', 'hook-text', 'The hook needs text on frame 0 (a card or a caption).', first.id);
+  if (first && first.durationMs > EDITORIAL.maxHookMs)
+    add(
+      'warning',
+      'hook-length',
+      `The hook lasts ${first.durationMs} ms; make the promise clear within ~2 s.`,
+      first.id,
+    );
+  const last = board.beats.at(-1);
+  if (board.beats.length > 1 && last?.purpose !== 'LOOP')
+    add(
+      'warning',
+      'loop-last',
+      'End on a LOOP beat that flows back into the first frame.',
+      last?.id,
+    );
+
+  let t = 0;
+  let lastHook = 0;
+  let transitions = 0;
+  const total = board.beats.reduce((sum, b) => sum + b.durationMs, 0);
+  for (const beat of board.beats) {
+    if (beat.transitionIn !== 'cut') {
+      transitions++;
+      if (!['REVEAL', 'PAYOFF', 'LOOP'].includes(beat.purpose))
+        add(
+          'error',
+          'transition-earned',
+          `Transition "${beat.transitionIn}" on a ${beat.purpose} beat; use a hard cut except on reveals.`,
+          beat.id,
+        );
+      if (beat === first)
+        add('error', 'transition-earned', 'The first beat cannot have a transition.', beat.id);
+    }
+    if (beat.visual.type === 'clip') {
+      if (beat.visual.endMs <= beat.visual.startMs)
+        add('error', 'clip-range', 'Clip ends before it starts.', beat.id);
+      else if (Math.abs(clipDurationMs(beat.visual) - beat.durationMs) > 50)
+        add(
+          'error',
+          'clip-duration',
+          `durationMs must be (endMs - startMs) / speed = ${clipDurationMs(beat.visual)}.`,
+          beat.id,
+        );
+    } else if (beat.durationMs > EDITORIAL.maxStillMs && beat !== first && beat !== last) {
+      add(
+        'warning',
+        'visual-change',
+        `${beat.visual.type} held for ${beat.durationMs} ms; change the picture every 2–3 s.`,
+        beat.id,
+      );
+    }
+    if (beat.caption.length > EDITORIAL.maxCaptionChars)
+      add(
+        'warning',
+        'caption-length',
+        `Caption has ${beat.caption.length} characters; keep it under ${EDITORIAL.maxCaptionChars}.`,
+        beat.id,
+      );
+    if (beat.purpose !== 'SETUP') {
+      if (t - lastHook > EDITORIAL.maxBeatGapMs)
+        add(
+          'warning',
+          'rehook-gap',
+          `${Math.round((t - lastHook) / 100) / 10} s without a new hook, reveal or twist (aim for 5–8 s).`,
+          beat.id,
+        );
+      lastHook = t;
+    }
+    if (beat.purpose === 'PAYOFF') {
+      if (t + beat.durationMs < total / 2)
+        add(
+          'warning',
+          'payoff-timing',
+          'The payoff ends in the first half; it should land in the last third.',
+          beat.id,
+        );
+      if (total - (t + beat.durationMs) < 500)
+        add(
+          'warning',
+          'payoff-timing',
+          'The payoff is in the final half-second; leave room for the loop.',
+          beat.id,
+        );
+    }
+    t += beat.durationMs;
+  }
+  if (transitions > EDITORIAL.maxTransitions)
+    add(
+      'warning',
+      'max-transitions',
+      `${transitions} transitions; use at most ${EDITORIAL.maxTransitions}.`,
+    );
+  if (total < EDITORIAL.minTotalMs || total > EDITORIAL.maxTotalMs)
+    add(
+      'warning',
+      'length',
+      `Total length ${Math.round(total / 1000)} s; aim for ${EDITORIAL.minTotalMs / 1000}–${EDITORIAL.maxTotalMs / 1000} s (do not pad, do not cram).`,
+    );
+  return issues;
+}

@@ -227,6 +227,9 @@ importers:
       '@demopilot/recorder':
         specifier: workspace:*
         version: link:../../packages/recorder
+      '@demopilot/video':
+        specifier: workspace:*
+        version: link:../../packages/video
       commander:
         specifier: 15.1.0
         version: 15.1.0
@@ -284,6 +287,21 @@ importers:
       '@demopilot/core':
         specifier: workspace:*
         version: link:../core
+      playwright:
+        specifier: 1.65.2
+        version: 1.65.2
+
+  packages/video:
+    dependencies:
+      '@demopilot/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@demopilot/core':
+        specifier: workspace:*
+        version: link:../core
+      '@demopilot/logger':
+        specifier: workspace:*
+        version: link:../logger
       playwright:
         specifier: 1.65.2
         version: 1.65.2

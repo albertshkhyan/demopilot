@@ -382,6 +382,11 @@ export const ArtifactKindSchema = z.enum([
   'video',
   'app-log',
   'discovered-routes',
+  'capture-timeline',
+  'storyboard',
+  'composed-video',
+  'contact-sheet',
+  'qa-report',
 ]);
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 
@@ -479,3 +484,110 @@ export const FeatureReportSchema = z.object({
   warnings: z.array(z.string()),
 });
 export type FeatureReport = z.infer<typeof FeatureReportSchema>;
+
+// ---------------------------------------------------------------------------
+// Composition: capture timeline, storyboard, QA
+// ---------------------------------------------------------------------------
+
+/** When each captured route/flow is on screen in the session recording. */
+export const TimelineSegmentSchema = z.object({
+  kind: z.enum(['route', 'flow']),
+  /** Route path, or flow name for flows. */
+  label: z.string().max(200),
+  route: z.string().max(2048),
+  title: z.string().max(500),
+  startMs: z.number().int().nonnegative(),
+  endMs: z.number().int().nonnegative(),
+  /** Screenshots taken during the segment, relative to the run directory. */
+  screenshots: z.array(RelativePathSchema),
+});
+export type TimelineSegment = z.infer<typeof TimelineSegmentSchema>;
+
+export const CaptureTimelineSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  /** Session recording, relative to the run directory; null when video was off. */
+  video: RelativePathSchema.nullable(),
+  viewport: ViewportSchema,
+  segments: z.array(TimelineSegmentSchema),
+});
+export type CaptureTimeline = z.infer<typeof CaptureTimelineSchema>;
+
+/**
+ * Beat purposes (editorial rules contributed by Curio Thread Studio): every beat must
+ * move the viewer's question forward, or it is cut.
+ */
+export const BeatPurposeSchema = z.enum(['HOOK', 'SETUP', 'REHOOK', 'REVEAL', 'PAYOFF', 'LOOP']);
+export type BeatPurpose = z.infer<typeof BeatPurposeSchema>;
+
+export const TransitionSchema = z.enum(['cut', 'fade', 'zoomin', 'circleopen', 'dissolve']);
+export type Transition = z.infer<typeof TransitionSchema>;
+
+export const BeatVisualSchema = z.discriminatedUnion('type', [
+  /** Full-frame text card rendered by DemoPilot. */
+  z.object({ type: z.literal('card'), title: z.string().max(80), subtitle: z.string().max(160) }),
+  /** A span of the session recording, optionally sped up. */
+  z.object({
+    type: z.literal('clip'),
+    startMs: z.number().int().nonnegative(),
+    endMs: z.number().int().positive(),
+    speed: z.number().min(0.5).max(3),
+  }),
+  /** A screenshot from the run, shown with a slow push-in. */
+  z.object({ type: z.literal('still'), path: RelativePathSchema }),
+]);
+export type BeatVisual = z.infer<typeof BeatVisualSchema>;
+
+export const BeatSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+  purpose: BeatPurposeSchema,
+  durationMs: z.number().int().min(500).max(20_000),
+  /** On-screen caption; empty for none. Kept short so it fits two lines. */
+  caption: z.string().max(90),
+  visual: BeatVisualSchema,
+  /** How this beat starts. Hard cut by default; transitions are earned on reveals. */
+  transitionIn: TransitionSchema,
+});
+export type Beat = z.infer<typeof BeatSchema>;
+
+export const StoryboardSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  generatedAt: z.iso.datetime(),
+  tool: z.object({ name: z.literal('demopilot'), version: z.string() }),
+  runId: z.string(),
+  title: z.string().max(80),
+  /** One sentence: what the viewer will know at the end. */
+  promise: z.string().max(200),
+  beats: z.array(BeatSchema).min(1).max(40),
+});
+export type Storyboard = z.infer<typeof StoryboardSchema>;
+
+export const StoryboardIssueSchema = z.object({
+  severity: z.enum(['error', 'warning']),
+  beat: z.string().optional(),
+  rule: z.string(),
+  message: z.string(),
+});
+export type StoryboardIssue = z.infer<typeof StoryboardIssueSchema>;
+
+export const VideoFormatSchema = z.enum(['landscape', 'vertical']);
+export type VideoFormat = z.infer<typeof VideoFormatSchema>;
+
+export const QaReportSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  generatedAt: z.iso.datetime(),
+  storyboardIssues: z.array(StoryboardIssueSchema),
+  videos: z.array(
+    z.object({
+      format: VideoFormatSchema,
+      path: RelativePathSchema,
+      contactSheet: RelativePathSchema,
+      width: z.number().int(),
+      height: z.number().int(),
+      durationMs: z.number().int(),
+      expectedDurationMs: z.number().int(),
+      checks: z.array(z.object({ name: z.string(), passed: z.boolean(), detail: z.string() })),
+    }),
+  ),
+  passed: z.boolean(),
+});
+export type QaReport = z.infer<typeof QaReportSchema>;

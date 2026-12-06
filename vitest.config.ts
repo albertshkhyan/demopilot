@@ -13,6 +13,7 @@ export default defineConfig({
       '@demopilot/core': src('core'),
       '@demopilot/recorder': src('recorder'),
       '@demopilot/models': src('models'),
+      '@demopilot/video': src('video'),
     },
   },
   test: {

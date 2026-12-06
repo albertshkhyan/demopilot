@@ -39,7 +39,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 
 - ✅ Provider-independent model interface (OpenAI, Anthropic, Gemini, Ollama) over plain HTTP, with Zod-validated structured output ([ADR-0009](docs/decisions/0009-model-provider-interface.md)). Tested against wire-format fakes; live APIs are not exercised in CI
 - 🚧 Feature discovery: `demopilot features` uses the analysis + README. Live exploration input and integration into `capture` are missing
-- Marketing strategy and storyboard generation (`storyboard.json`)
+- ✅ Storyboard (`storyboard.json`) built deterministically from the capture with editorial rules (see Phase 5); AI-written storyboards and marketing strategy are still planned
 - Autonomous interaction planning with human approval checkpoints
 - 🚧 Prompt-injection defences: implemented for data-only model calls (nonce-fenced untrusted data, no tools, strict schemas, redaction, consent before sending). Tool-call gating and budgets come with the first tool-using stage
 
@@ -47,11 +47,14 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 
 - Script generation, TTS providers (local option required), subtitles (`.srt`), timing sync
 
-## Phase 5 — Video Production 🗓
+## Phase 5 — Video Production 🚧
 
-- Composition (FFmpeg baseline; Remotion optional subject to licence, see ADR-0005)
-- Transitions, zooms, highlights, device frames, cursor effects
-- Exports: 16:9, 9:16, 1:1; thumbnail; social post copy
+- ✅ `demopilot compose`: storyboard → FFmpeg composition → automated QA ([ADR-0010](docs/decisions/0010-composition-pipeline.md), [docs/composition.md](docs/composition.md)). Editorial rules contributed by Curio Thread Studio
+- ✅ Captions and title/end cards (drawn by Chromium), branded frame, push-in on stills, eased pan for vertical, `xfade` transitions on reveals only
+- ✅ Exports: 16:9 and 9:16 with the short-form safe zone; contact sheets and `qa-report.json`
+- 🗓 Shader transitions (Curio Thread Studio GLSL originals via headless WebGL, `xfade` fallback)
+- 🗓 Zoom-to-click, cursor highlights, device frames; 1:1 export; thumbnail; social post copy
+- 🗓 Remotion as an optional adapter, subject to its licence (ADR-0005)
 
 ## Phase 6 — Mobile Support 🗓
 

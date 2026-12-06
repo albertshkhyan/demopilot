@@ -19,8 +19,18 @@ export const IMPLEMENTED_STAGES: ReadonlySet<StageId> = new Set<StageId>([
   'launch',
   'exploration',
   'recording',
+  'storyboard',
+  'composition',
+  'quality-validation',
   'export',
 ]);
+
+/** Stages `demopilot compose` runs on an existing capture run. */
+export const COMPOSE_STAGES: readonly StageId[] = [
+  'storyboard',
+  'composition',
+  'quality-validation',
+];
 
 /**
  * Observable pipeline execution: every stage transition is logged and persisted to
@@ -36,8 +46,10 @@ export class RunTracker {
     projectRoot: string,
     private readonly log: Logger,
     private readonly now: () => Date = () => new Date(),
+    /** Continue an existing run (e.g. `compose` after `capture`) instead of starting one. */
+    existing?: RunManifest,
   ) {
-    this.manifest = {
+    this.manifest = existing ?? {
       schemaVersion: SCHEMA_VERSION,
       runId,
       startedAt: now().toISOString(),
@@ -102,11 +114,10 @@ export class RunTracker {
 
   async addArtifact(kind: ArtifactKind, absolutePath: string): Promise<void> {
     const info = await stat(absolutePath);
-    this.manifest.artifacts.push({
-      kind,
-      path: relative(this.runDir, absolutePath),
-      bytes: info.size,
-    });
+    const path = relative(this.runDir, absolutePath);
+    // Re-running a stage replaces its artifact instead of listing it twice.
+    this.manifest.artifacts = this.manifest.artifacts.filter((a) => a.path !== path);
+    this.manifest.artifacts.push({ kind, path, bytes: info.size });
   }
 
   async finish(status: 'succeeded' | 'failed' | 'rejected', error?: string): Promise<void> {
