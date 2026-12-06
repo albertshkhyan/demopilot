@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- The container sandbox now uses the full `node:22-bookworm` image (pinned by digest) instead of `-slim`. Real projects need system CA certificates and build tools: an Astro + Cloudflare `workerd` app failed in the slim image with "No CA certificates were loaded". Hardening is unchanged. See ADR-0008, amendment 1.
+- Storyboards take the video title from a site name shared across page titles (e.g. "Leaderboard · Acme" → "Acme"). They use the home page's tagline as the promise and drop the site name from captions.
+- On a workspace root, `analyze` suggests a web-app package first.
+
+### Fixed
+
+- The lockfile is recorded even when `package.json` has a `packageManager` field, so sandbox installs use `--frozen-lockfile`.
+- Host mode runs `corepack pnpm`/`corepack yarn`, shown in the plan, when pnpm or yarn is reachable only through corepack. Previously the launch failed with "pnpm was not found on PATH".
+
 ### Added
 
 - `--isolation container` for `plan`/`capture`: runs the project in a hardened Docker container. The project is copied in through a built-in tar writer that excludes sensitive files, `node_modules` and VCS data. The container runs as a non-root user with all capabilities dropped, `no-new-privileges`, a read-only root filesystem and memory/CPU/PID limits on a digest-pinned `node:22-bookworm-slim` image. Dependencies are installed inside it, and a loopback forwarder (IPv4/IPv6) exposes dev servers bound to `localhost`. The container is removed after the run.

@@ -119,7 +119,10 @@ export async function analyzeProject(
       patterns,
       packages,
     };
-    const launchable = packages.filter((p) => p.launchScripts.length > 0);
+    // Suggest a web app first: that is what DemoPilot can record today.
+    const launchable = packages
+      .filter((p) => p.launchScripts.length > 0)
+      .sort((a, b) => Number(b.kinds.includes('web-app')) - Number(a.kinds.includes('web-app')));
     warnings.push(
       launchable.length > 0
         ? `This is a monorepo/workspace root with ${packages.length} package(s). Choose one to launch with --package, e.g. --package ${launchable[0]?.path ?? ''}.`

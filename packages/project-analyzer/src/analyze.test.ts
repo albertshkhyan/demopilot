@@ -32,7 +32,11 @@ describe('analyzeProject', () => {
     expect(a.kinds).toEqual(['web-app']);
     expect(a.frameworks.map((f) => f.id)).toEqual(['nextjs']); // React is superseded by Next.js
     expect(a.frameworks[0]?.evidence).toContain('config file: next.config.mjs');
-    expect(a.packageManager).toEqual({ name: 'pnpm', source: 'packageManager-field' });
+    expect(a.packageManager).toEqual({
+      name: 'pnpm',
+      source: 'packageManager-field',
+      lockfile: 'pnpm-lock.yaml',
+    });
     expect(a.launchCandidates.map((c) => [c.script, c.inferredPort])).toEqual([
       ['dev', 3000],
       ['start', 4000],

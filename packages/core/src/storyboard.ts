@@ -57,19 +57,46 @@ function featureFor(segment: TimelineSegment, features: FeatureReport | undefine
   );
 }
 
-function captionFor(segment: TimelineSegment, features: FeatureReport | undefined): string {
+const TITLE_SEPARATOR = /\s+[·|—–-]\s+/;
+
+/** The site name many pages put in their <title> ("Leaderboard · Acme"), if one is shared. */
+export function siteNameFrom(titles: readonly string[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const title of titles) {
+    const parts = title
+      .split(TITLE_SEPARATOR)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length < 2) continue;
+    for (const edge of new Set([parts[0], parts.at(-1)])) {
+      if (edge) counts.set(edge, (counts.get(edge) ?? 0) + 1);
+    }
+  }
+  const [best] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return best && best[1] >= 2 ? best[0] : undefined;
+}
+
+/** A page title without the site name; the longest remaining part when there are several. */
+function pageLabel(title: string, site: string | undefined): string {
+  const parts = title
+    .split(TITLE_SEPARATOR)
+    .map((p) => p.trim())
+    .filter((p) => p && p !== site);
+  return parts.sort((a, b) => b.length - a.length)[0] ?? '';
+}
+
+function captionFor(
+  segment: TimelineSegment,
+  features: FeatureReport | undefined,
+  site: string | undefined,
+): string {
   const feature = featureFor(segment, features);
   if (feature) return clip(feature.name, EDITORIAL.maxCaptionChars);
   if (segment.kind === 'flow') {
     const words = segment.label.replace(/[-_]+/g, ' ').trim();
     return clip(words.charAt(0).toUpperCase() + words.slice(1), EDITORIAL.maxCaptionChars);
   }
-  // Page titles often end in " — Site name"; the first part is the useful one.
-  const title = segment.title.split(/\s+[—|–-]\s+/).filter(Boolean);
-  return clip(
-    title.length > 1 ? (title[1] ?? '') : (title[0] ?? segment.route),
-    EDITORIAL.maxCaptionChars,
-  );
+  return clip(pageLabel(segment.title, site) || segment.route, EDITORIAL.maxCaptionChars);
 }
 
 export interface StoryboardInput {
@@ -83,12 +110,17 @@ export interface StoryboardInput {
 
 /** Build a beat map from a capture. Deterministic: no AI involved. */
 export function buildStoryboard(input: StoryboardInput): Storyboard {
-  const name = displayName(input.analysis);
+  const site = siteNameFrom(input.timeline.segments.map((seg) => seg.title));
+  // A site name from the pages beats a package name like "@acme/web".
+  const name = site ? clip(site, 80) : displayName(input.analysis);
   const lead = input.features?.features[0];
+  const home = input.timeline.segments.find((seg) => seg.kind === 'route');
+  const tagline = home ? pageLabel(home.title, site) : '';
   const promise = clip(
     lead?.userValue ||
       input.features?.audience ||
       input.analysis?.project.description ||
+      (tagline && tagline !== name ? tagline : '') ||
       `A quick tour of ${name}.`,
     160,
   );
@@ -124,7 +156,7 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
     const base = {
       id: `${segment.kind}-${i + 1}`,
       purpose,
-      caption: captionFor(segment, input.features),
+      caption: captionFor(segment, input.features, site),
       transitionIn: earned ? ('fade' as const) : ('cut' as const),
     };
     const length = segment.endMs - segment.startMs;

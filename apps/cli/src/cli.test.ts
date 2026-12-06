@@ -36,6 +36,8 @@ const noBrowserDeps: CliDeps = {
   createRecorder: () => Promise.reject(new Error('recorder must not be created in this test')),
   browserStatus: () => Promise.resolve({ installed: false, executablePath: '/nowhere' }),
   ffmpegStatus: () => Promise.resolve({ available: false, missing: ['test'] }),
+  // Every package manager on PATH, corepack too: plans do not depend on this machine.
+  findExecutable: (name) => Promise.resolve(`/usr/bin/${name}`),
   dockerStatus: () => Promise.resolve({ available: false, reason: 'test' }),
 };
 
@@ -317,6 +319,34 @@ describe('demopilot CLI', () => {
     expect(await runCli(['doctor'], io, noBrowserDeps)).toBe(1);
     expect(io.stdout).toMatch(/✗ Playwright Chromium/);
     expect(io.stdout).toMatch(/! FFmpeg \(optional\)\s+test — needed only for demopilot compose/);
+  });
+
+  it('plan uses corepack on the host only for package managers missing from PATH', async () => {
+    const mono = await makeProject(MONOREPO_FILES);
+    try {
+      const io = testIO(cwd);
+      const deps: CliDeps = {
+        ...noBrowserDeps,
+        findExecutable: (name) => Promise.resolve(name === 'pnpm' ? undefined : `/usr/bin/${name}`),
+      };
+      const args = [
+        'plan',
+        mono.dir,
+        '--package',
+        'apps/web',
+        '--port',
+        '4403',
+        '--json',
+        '--no-write',
+      ];
+      expect(await runCli(args, io, deps)).toBe(0);
+      const plan = ExecutionPlanSchema.parse(JSON.parse(io.stdout));
+      expect(plan.steps.find((s) => s.kind === 'run-script')).toMatchObject({
+        argv: ['corepack', 'pnpm', 'run', 'start'],
+      });
+    } finally {
+      await mono.cleanup();
+    }
   });
 
   it('compose explains how to get FFmpeg, and needs a run', async () => {

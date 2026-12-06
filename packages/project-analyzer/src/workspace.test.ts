@@ -81,6 +81,29 @@ describe('analyzeProject on a monorepo', () => {
     );
   });
 
+  it('suggests a web app before other launchable packages', async () => {
+    const dir = await project({
+      'package.json': { name: 'mono', workspaces: ['apps/*'] },
+      'apps/api/package.json': { name: 'api', scripts: { dev: 'node server.js' } },
+      'apps/site/package.json': {
+        name: 'site',
+        scripts: { dev: 'vite' },
+        devDependencies: { vite: '7.0.0' },
+      },
+    });
+    const a = await analyzeProject(dir, opts);
+    expect(a.warnings.some((w) => w.includes('--package apps/site'))).toBe(true);
+  });
+
+  it('keeps the lockfile when the packageManager field names the manager', async () => {
+    const dir = await project(MONOREPO_FILES);
+    expect((await analyzeProject(dir, opts)).packageManager).toEqual({
+      name: 'pnpm',
+      source: 'packageManager-field',
+      lockfile: 'pnpm-lock.yaml',
+    });
+  });
+
   it('reads package.json workspaces when there is no pnpm-workspace.yaml', async () => {
     const dir = await project({
       'package.json': { name: 'mono', workspaces: { packages: ['apps/*'] } },
