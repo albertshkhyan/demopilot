@@ -18,23 +18,24 @@ DemoPilot's core job is to **run software it did not write** and record it. This
 
 ## Controls (implemented in v0.1)
 
-| Threat                                               | Control                                                                                                             | Where                                 |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Code runs without the user's consent                 | Static analysis only. Explicit approval of a displayed plan. Non-TTY requires `--yes`.                              | `core/capture-run.ts`, CLI            |
-| Plan swapped after review                            | sha256 `planId` over canonical plan content. `--expect-plan-id` enforcement.                                        | `core/plan.ts`                        |
-| Shell injection via script names/args                | `spawn` with `shell:false`. Argv fixed to `<pm> run <script>`. Script names validated.                              | `core/process.ts`, `core/plan.ts`     |
-| Secrets leaking into the launched app                | Environment allowlist (PATH, HOME, locale, …). Everything else withheld.                                            | `core/env.ts`                         |
-| Runaway or orphaned processes                        | Own process group. Startup/capture timeouts. SIGTERM→SIGKILL. Exit hook.                                            | `core/process.ts`                     |
-| Recording a different app on a busy port             | Refuse if the port is already in use. Refuse a `--port` that conflicts with the script.                             | `core/capture-run.ts`, `core/plan.ts` |
-| Browser exfiltration / tracking                      | Non-loopback requests aborted by default. Service workers blocked. Downloads refused.                               | `recorder/`                           |
-| Symlink / oversized file tricks during analysis      | `lstat`, no symlink following, 1 MiB read limit, bounded directory walk.                                            | `project-analyzer/fs-utils.ts`        |
-| Reading project secrets                              | Sensitive files detected by name only. Contents never read.                                                         | `project-analyzer/sensitive.ts`       |
-| Secrets in logs/app output                           | Pattern-based redaction of all log records and app output. Home directory masked.                                   | `logger/redact.ts`                    |
-| Untrusted code reading/modifying host files (opt-in) | `--isolation container`: project copied, not mounted. Read-only root fs. Writable volume only inside the container. | `core/sandbox/`, `core/launcher.ts`   |
-| Project secrets reaching the code (opt-in)           | Sensitive files, `.git` and `node_modules` excluded from the copy. No host env in the container.                    | `core/sandbox/tar.ts`                 |
-| Privilege escalation / resource exhaustion (opt-in)  | Non-root uid 1000, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/PID limits, digest-pinned image                | `core/sandbox/docker.ts`              |
-| Running on the wrong directory                       | Refuses `/` and the home directory.                                                                                 | `core/capture-run.ts`                 |
-| Secrets committed to this repository                 | `pnpm scan:secrets` in CI. `.gitignore` for env files and outputs.                                                  | `scripts/scan-secrets.mjs`            |
+| Threat                                               | Control                                                                                                                                                | Where                                 |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| Code runs without the user's consent                 | Static analysis only. Explicit approval of a displayed plan. Non-TTY requires `--yes`.                                                                 | `core/capture-run.ts`, CLI            |
+| Plan swapped after review                            | sha256 `planId` over canonical plan content. `--expect-plan-id` enforcement.                                                                           | `core/plan.ts`                        |
+| Shell injection via script names/args                | `spawn` with `shell:false`. Argv fixed to `<pm> run <script>`. Script names validated.                                                                 | `core/process.ts`, `core/plan.ts`     |
+| Secrets leaking into the launched app                | Environment allowlist (PATH, HOME, locale, …). Everything else withheld.                                                                               | `core/env.ts`                         |
+| Runaway or orphaned processes                        | Own process group. Startup/capture timeouts. SIGTERM→SIGKILL. Exit hook.                                                                               | `core/process.ts`                     |
+| Recording a different app on a busy port             | Refuse if the port is already in use. Refuse a `--port` that conflicts with the script.                                                                | `core/capture-run.ts`, `core/plan.ts` |
+| Browser exfiltration / tracking                      | Non-loopback requests aborted by default. Service workers blocked. Downloads refused.                                                                  | `recorder/`                           |
+| Symlink / oversized file tricks during analysis      | `lstat`, no symlink following, 1 MiB read limit, bounded directory walk.                                                                               | `project-analyzer/fs-utils.ts`        |
+| Reading project secrets                              | Sensitive files detected by name only. Contents never read.                                                                                            | `project-analyzer/sensitive.ts`       |
+| Secrets in logs/app output                           | Pattern-based redaction of all log records and app output. Home directory masked.                                                                      | `logger/redact.ts`                    |
+| Untrusted code reading/modifying host files (opt-in) | `--isolation container`: project copied, not mounted. Read-only root fs. Writable volume only inside the container.                                    | `core/sandbox/`, `core/launcher.ts`   |
+| Project secrets reaching the code (opt-in)           | Sensitive files, `.git` and `node_modules` excluded from the copy. No host env in the container.                                                       | `core/sandbox/tar.ts`                 |
+| Privilege escalation / resource exhaustion (opt-in)  | Non-root uid 1000, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/PID limits, digest-pinned image                                                   | `core/sandbox/docker.ts`              |
+| Malicious project config weakening security          | `demopilot.config.json` cannot set isolation, network or env (rejected by name). Strict schema. No arbitrary-JS action. Symlinks and >256 KiB refused. | `core/config.ts`, `contracts`         |
+| Running on the wrong directory                       | Refuses `/` and the home directory.                                                                                                                    | `core/capture-run.ts`                 |
+| Secrets committed to this repository                 | `pnpm scan:secrets` in CI. `.gitignore` for env files and outputs.                                                                                     | `scripts/scan-secrets.mjs`            |
 
 ## Known gaps (not yet mitigated)
 

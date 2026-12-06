@@ -1,13 +1,18 @@
+import { stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 import { ViewportSchema, type ExecutionPlan, type Viewport } from '@demopilot/contracts';
 import {
+  CONFIG_FILE,
   DemoPilotError,
   buildExecutionPlan,
   findExecutable,
   getDockerStatus,
+  loadProjectConfig,
+  mergeConfig,
   readLatestRun,
   runCapture,
+  suggestConfig,
   writeJsonAtomic,
   type DockerStatus,
   type PlanOptions,
@@ -49,6 +54,8 @@ interface PlanCliOptions {
   allowExternalRequests?: boolean;
   startupTimeout?: number;
   isolation: 'host' | 'container';
+  /** Path from --config, false from --no-config, undefined to use <project>/demopilot.config.json. */
+  config?: string | false;
   out: string;
   json?: boolean;
   write: boolean;
@@ -111,12 +118,16 @@ function addPlanOptions(cmd: Command): Command {
         .choices(['host', 'container'])
         .default('host'),
     )
+    .option('--config <path>', 'config file (default: <dir>/demopilot.config.json if present)')
+    .option('--no-config', 'ignore demopilot.config.json')
     .option('--out <dir>', 'output directory', DEFAULT_OUT)
     .option('--json', 'print JSON to stdout instead of a summary')
     .option('--no-write', 'do not write files to the output directory');
 }
 
-function toPlanOptions(o: PlanCliOptions): PlanOptions {
+/** Options explicitly given on the command line (defaults excluded, so config values can apply). */
+function toPlanOptions(o: PlanCliOptions, cmd: Command): PlanOptions {
+  const fromCli = (name: string): boolean => cmd.getOptionValueSource(name) === 'cli';
   return {
     ...(o.script !== undefined ? { script: o.script } : {}),
     ...(o.port !== undefined ? { port: o.port } : {}),
@@ -125,10 +136,26 @@ function toPlanOptions(o: PlanCliOptions): PlanOptions {
     ...(o.startupTimeout !== undefined
       ? { startupTimeoutMs: Math.round(o.startupTimeout * 1000) }
       : {}),
-    routes: o.route,
-    video: o.video,
+    ...(o.route.length > 0 ? { routes: o.route } : {}),
+    ...(fromCli('video') ? { video: o.video } : {}),
     isolation: o.isolation,
   };
+}
+
+/** Load the project's config (unless --no-config) and merge command-line options over it. */
+async function resolvePlanOptions(
+  root: string,
+  o: PlanCliOptions,
+  cmd: Command,
+  io: CliIO,
+  cwdPath: (p: string) => string,
+): Promise<PlanOptions> {
+  const loaded =
+    o.config === false
+      ? undefined
+      : await loadProjectConfig(root, typeof o.config === 'string' ? cwdPath(o.config) : undefined);
+  if (loaded) io.err(`Using config ${displayPath(loaded.path)}`);
+  return mergeConfig(loaded?.config, toPlanOptions(o, cmd));
 }
 
 /**
@@ -170,7 +197,7 @@ export async function runCli(
     .configureOutput({ writeOut: (s) => io.out(s), writeErr: (s) => io.err(s) })
     .addHelpText(
       'after',
-      '\nImplemented: analyze, plan, capture, status, doctor.\nPlanned (not implemented yet): init, generate. See ROADMAP.md.',
+      '\nImplemented: init, analyze, plan, capture, status, doctor.\nPlanned (not implemented yet): generate. See ROADMAP.md.',
     );
 
   program
@@ -195,9 +222,12 @@ export async function runCli(
       .command('plan')
       .description('build the execution plan for review (executes nothing)')
       .argument('<dir>', 'project directory'),
-  ).action(async (dir: string, o: PlanCliOptions) => {
+  ).action(async (dir: string, o: PlanCliOptions, cmd: Command) => {
     const analysis = await analyzeProject(cwdPath(dir), { toolVersion: VERSION });
-    const plan = buildExecutionPlan(analysis, toPlanOptions(o));
+    const plan = buildExecutionPlan(
+      analysis,
+      await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath),
+    );
     io.out(o.json ? JSON.stringify(plan, null, 2) : formatPlan(plan));
     if (o.write) {
       const path = join(cwdPath(o.out), 'execution-plan.json');
@@ -220,8 +250,9 @@ export async function runCli(
       '--expect-plan-id <id>',
       'abort unless the plan id matches (use with --yes in automation)',
     )
-    .action(async (dir: string, o: CaptureCliOptions) => {
+    .action(async (dir: string, o: CaptureCliOptions, cmd: Command) => {
       const log = makeLogger();
+      const planOptions = await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath);
       const controller = new AbortController();
       const onSignal = (): void => controller.abort();
       process.once('SIGINT', onSignal);
@@ -232,7 +263,7 @@ export async function runCli(
           projectDir: cwdPath(dir),
           outputRoot: cwdPath(o.out),
           toolVersion: VERSION,
-          planOptions: toPlanOptions(o),
+          planOptions,
           recorder,
           log,
           signal: controller.signal,
@@ -279,10 +310,35 @@ export async function runCli(
       exitCode = await doctor(io, deps);
     });
 
-  for (const [name, args, phase] of [
-    ['init', '', 'Phase 1'],
-    ['generate', '<dir>', 'Phases 3–5'],
-  ] as const) {
+  program
+    .command('init')
+    .description('create demopilot.config.json in a project from its analysis')
+    .argument('[dir]', 'project directory', '.')
+    .option('--force', 'overwrite an existing config file')
+    .action(async (dir: string, o: { force?: boolean }) => {
+      const root = cwdPath(dir);
+      const analysis = await analyzeProject(root, { toolVersion: VERSION });
+      const path = join(root, CONFIG_FILE);
+      if (!o.force && (await stat(path).catch(() => undefined))) {
+        throw new DemoPilotError(
+          'CONFIG_EXISTS',
+          `${displayPath(path)} already exists. Use --force to overwrite it.`,
+        );
+      }
+      const candidate = analysis.launchCandidates[0];
+      const config = suggestConfig({
+        ...(candidate ? { script: candidate.script } : {}),
+        ...(candidate?.inferredPort !== undefined ? { port: candidate.inferredPort } : {}),
+      });
+      await writeFile(path, JSON.stringify(config, null, 2) + '\n', 'utf8');
+      io.out(JSON.stringify(config, null, 2));
+      io.err(
+        `Wrote ${displayPath(path)}.\nAdd routes and interaction flows, then review with: demopilot plan ${dir}\n` +
+          'Security settings (--isolation, --allow-external-requests) are command-line only and cannot be set in this file.',
+      );
+    });
+
+  for (const [name, args, phase] of [['generate', '<dir>', 'Phases 3–5']] as const) {
     const cmd = program
       .command(name)
       .description(`[planned — ${phase}] not implemented yet`)
@@ -291,7 +347,7 @@ export async function runCli(
       .action(() => {
         io.err(
           `"demopilot ${name}" is planned (${phase}) and NOT implemented yet. Nothing was done.\n` +
-            'Working today: analyze, plan, capture, status, doctor. See ROADMAP.md.',
+            'Working today: init, analyze, plan, capture, status, doctor. See ROADMAP.md.',
         );
         exitCode = EXIT.usage;
       });

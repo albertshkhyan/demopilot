@@ -53,15 +53,19 @@ describe.skipIf(!getBrowserStatus().installed || process.platform === 'win32')(
       expect(code).toBe(0);
       const manifest = RunManifestSchema.parse(JSON.parse(stdout));
       expect(manifest.status).toBe('succeeded');
-      const kinds = manifest.artifacts.map((a) => a.kind).sort();
-      expect(kinds).toEqual([
-        'app-log',
-        'execution-plan',
-        'project-analysis',
-        'screenshot',
-        'screenshot',
-        'video',
+      // Two routes + two screenshots from the example's "post-update" flow (demopilot.config.json).
+      expect(manifest.artifacts.filter((a) => a.kind === 'screenshot').map((a) => a.path)).toEqual([
+        'screenshots/01-home.png',
+        'screenshots/02-app.png',
+        'screenshots/03-post-update-update-posted.png',
+        'screenshots/04-post-update-task-shipped.png',
       ]);
+      expect(
+        manifest.artifacts
+          .filter((a) => a.kind !== 'screenshot')
+          .map((a) => a.kind)
+          .sort(),
+      ).toEqual(['app-log', 'execution-plan', 'project-analysis', 'video']);
       const runDir = join(cwd, 'demopilot-output', 'runs', manifest.runId);
       for (const artifact of manifest.artifacts) {
         expect((await stat(join(runDir, artifact.path))).size).toBe(artifact.bytes);

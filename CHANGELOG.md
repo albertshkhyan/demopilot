@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `--isolation container` for `plan`/`capture`: runs the project in a hardened Docker container. The project is copied in through a built-in tar writer that excludes sensitive files, `node_modules` and VCS data. The container runs as a non-root user with all capabilities dropped, `no-new-privileges`, a read-only root filesystem and memory/CPU/PID limits on a digest-pinned `node:22-bookworm-slim` image. Dependencies are installed inside it, and a loopback forwarder (IPv4/IPv6) exposes dev servers bound to `localhost`. The container is removed after the run.
 - New plan steps `prepare-sandbox` and `install-dependencies`, and a top-level `isolation` field in execution plans.
 - `doctor` reports Docker availability.
+- `demopilot init [dir]` writes `demopilot.config.json` from the project analysis (no longer a planned stub).
+- `demopilot.config.json`: script, port, routes, viewport, video, startup timeout and **interaction flows** (click, hover, type, press, wait, waitFor, scroll, goto, screenshot). Strictly validated. Security settings are rejected (command-line only). `--config <path>` and `--no-config` added.
+- The example app ships a config with a flow that posts an update and ships a task.
 
 ## [0.1.0] — 2026-12-06 (not published to npm)
 

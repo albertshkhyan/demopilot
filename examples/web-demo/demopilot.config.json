@@ -1,0 +1,27 @@
+{
+  "script": "dev",
+  "port": 4173,
+  "routes": ["/", "/app"],
+  "viewport": { "width": 1280, "height": 720 },
+  "video": true,
+  "flows": [
+    {
+      "name": "post-update",
+      "route": "/app",
+      "steps": [
+        { "action": "click", "selector": "#task-input" },
+        {
+          "action": "type",
+          "selector": "#task-input",
+          "text": "Record the launch video with DemoPilot"
+        },
+        { "action": "click", "selector": "button[type=submit]" },
+        { "action": "waitFor", "selector": "text=Record the launch video with DemoPilot" },
+        { "action": "screenshot", "name": "update-posted" },
+        { "action": "click", "selector": "#doing .task button" },
+        { "action": "wait", "ms": 400 },
+        { "action": "screenshot", "name": "task-shipped" }
+      ]
+    }
+  ]
+}
