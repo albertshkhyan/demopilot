@@ -40,3 +40,10 @@ export { IMPLEMENTED_STAGES, RunTracker } from './run-tracker.js';
 export { createLauncher, type Launcher } from './launcher.js';
 export { CONTAINER_LABEL, getDockerStatus, type DockerStatus } from './sandbox/docker.js';
 export { EXCLUDED_DIRS, collectProject, type ProjectArchive } from './sandbox/tar.js';
+export {
+  CONFIG_FILE,
+  loadProjectConfig,
+  mergeConfig,
+  suggestConfig,
+  type LoadedConfig,
+} from './config.js';

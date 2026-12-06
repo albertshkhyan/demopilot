@@ -21,7 +21,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - 🗓 Monorepo awareness: list workspace apps and pick one
 - 🗓 Deeper dependency analysis (versions, engines vs local Node)
 - 🗓 Non-JS ecosystems (Python, Go, Rust, Ruby) beyond marker detection
-- 🗓 `demopilot init`: project config file (`demopilot.config.json`) for routes, port, script
+- ✅ `demopilot init` and `demopilot.config.json` (script, port, routes, viewport, flows). Security settings are command-line only
 
 ## Phase 2 — Web Automation 🚧
 
@@ -31,7 +31,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Opt-in Docker sandbox (`--isolation container`): copied project, secrets excluded, non-root, no capabilities, read-only root fs, CPU/memory/PID limits, in-container dependency install, verified by an integration test
 - 🚧 Network egress restriction for sandboxed apps (install phase needs network; run phase should not)
 - 🗓 Make the sandbox the default once proven; rootless runtime / gVisor support
-- 🗓 Scripted interaction flows (click, type) defined in config
+- ✅ Scripted interaction flows (click, hover, type, press, wait, waitFor, scroll, goto, screenshot) defined in config
 - 🗓 Route discovery by crawling same-origin links
 - 🗓 Windows support for launching
 

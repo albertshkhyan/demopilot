@@ -59,6 +59,7 @@ flowchart LR
 | Launch a web app (no shell, allowlisted env, timeouts, group kill)                                                                | ✅ Implemented          |
 | Screenshots + browser video of chosen routes (Playwright/Chromium)                                                                | ✅ Implemented          |
 | Block browser requests to external hosts                                                                                          | ✅ Implemented          |
+| Scripted interaction flows (click, type, press, wait, screenshot) via `demopilot.config.json`                                     | ✅ Implemented          |
 | Run manifest with per-stage status (`demopilot status`)                                                                           | ✅ Implemented          |
 | Secret redaction in logs and app output                                                                                           | ✅ Implemented          |
 | Container sandbox (`--isolation container`, Docker): no host mounts, secrets excluded, non-root, no capabilities, resource limits | ✅ Implemented (opt-in) |
@@ -68,7 +69,7 @@ flowchart LR
 | Video composition (zooms, transitions, device frames, vertical formats)                                                           | 🗓 Planned               |
 | Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs                                                                | 🗓 Planned               |
 | DemoPilot Studio (web dashboard)                                                                                                  | 🗓 Planned               |
-| `demopilot init`, `demopilot generate`                                                                                            | 🗓 Planned               |
+| `demopilot generate`                                                                                                              | 🗓 Planned               |
 
 See [ROADMAP.md](ROADMAP.md) for phases and progress.
 
@@ -156,6 +157,14 @@ pnpm demopilot capture ../someone-elses-app --isolation container
 
 This requires Docker (`pnpm demopilot doctor` checks it). The plan shows the pinned image digest, the limits, and exactly what is not copied. Dependencies are installed inside the container with network access, because host `node_modules` are never copied.
 
+### Configure routes and interactions
+
+```bash
+pnpm demopilot init path/to/project   # writes demopilot.config.json from the analysis
+```
+
+Add routes and **interaction flows** (click, type, press, wait, screenshot). They are recorded in the video and can produce extra screenshots. The bundled example has a config with a flow that posts an update and ships a task. See [docs/configuration.md](docs/configuration.md). The config cannot change security settings: those are command-line only.
+
 ### 4. Check the latest run
 
 ```bash
@@ -164,17 +173,17 @@ pnpm demopilot status
 
 ### Commands
 
-| Command                    | Status                                        |
-| -------------------------- | --------------------------------------------- |
-| `demopilot analyze <dir>`  | ✅ Static analysis → `project-analysis.json`  |
-| `demopilot plan <dir>`     | ✅ Execution plan → `execution-plan.json`     |
-| `demopilot capture <dir>`  | ✅ Approve → launch → screenshots + video     |
-| `demopilot status`         | ✅ Latest run and stage statuses              |
-| `demopilot doctor`         | ✅ Environment checks                         |
-| `demopilot init`           | 🗓 Planned: exits with code 2 and does nothing |
-| `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing |
+| Command                    | Status                                              |
+| -------------------------- | --------------------------------------------------- |
+| `demopilot analyze <dir>`  | ✅ Static analysis → `project-analysis.json`        |
+| `demopilot plan <dir>`     | ✅ Execution plan → `execution-plan.json`           |
+| `demopilot capture <dir>`  | ✅ Approve → launch → screenshots + video           |
+| `demopilot status`         | ✅ Latest run and stage statuses                    |
+| `demopilot doctor`         | ✅ Environment checks                               |
+| `demopilot init [dir]`     | ✅ Create `demopilot.config.json` from the analysis |
+| `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing       |
 
-Common options for `plan`/`capture`: `--isolation host|container`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
+Common options for `plan`/`capture`: `--isolation host|container`, `--config <path>`, `--no-config`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
 
 Exit codes: `0` success, `1` error, `2` usage error or planned command, `3` plan not approved.
 

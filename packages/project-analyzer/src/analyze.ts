@@ -24,7 +24,7 @@ export interface AnalyzeOptions {
 
 /** Root-level files that tell us something about the project. Names only; contents are not read. */
 const KNOWN_CONFIG_FILE =
-  /^(?:package\.json|tsconfig(?:\.[\w-]+)?\.json|pnpm-workspace\.yaml|turbo\.json|nx\.json|lerna\.json|(?:next|nuxt|vite|vitest|astro|svelte|remix|react-router|tailwind|postcss|webpack|rollup|metro|babel|playwright)\.config\.[cm]?[jt]s|angular\.json|app\.json|app\.config\.[jt]s|eas\.json|Dockerfile|docker-compose\.ya?ml|compose\.ya?ml|Cargo\.toml|go\.mod|pyproject\.toml|requirements\.txt|Gemfile|pom\.xml|build\.gradle(?:\.kts)?|Podfile|Package\.swift|deno\.jsonc?|bunfig\.toml|vercel\.json|netlify\.toml|\.nvmrc|\.node-version)$/;
+  /^(?:package\.json|tsconfig(?:\.[\w-]+)?\.json|pnpm-workspace\.yaml|turbo\.json|nx\.json|lerna\.json|(?:next|nuxt|vite|vitest|astro|svelte|remix|react-router|tailwind|postcss|webpack|rollup|metro|babel|playwright)\.config\.[cm]?[jt]s|angular\.json|app\.json|app\.config\.[jt]s|eas\.json|Dockerfile|docker-compose\.ya?ml|compose\.ya?ml|Cargo\.toml|go\.mod|pyproject\.toml|requirements\.txt|Gemfile|pom\.xml|build\.gradle(?:\.kts)?|Podfile|Package\.swift|deno\.jsonc?|bunfig\.toml|vercel\.json|netlify\.toml|\.nvmrc|\.node-version|demopilot\.config\.json)$/;
 
 /** Replace the home directory with "~" so reports can be shared without exposing usernames. */
 export function displayPath(absolutePath: string): string {

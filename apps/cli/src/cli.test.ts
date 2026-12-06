@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExecutionPlanSchema, ProjectAnalysisSchema } from '@demopilot/contracts';
-import { EXAMPLE_WEB_DEMO } from '../../../tests/helpers/fixtures.js';
+import { EXAMPLE_WEB_DEMO, makeProject } from '../../../tests/helpers/fixtures.js';
 import { runCli, type CliDeps } from './cli.js';
 import type { CliIO } from './io.js';
 
@@ -83,6 +83,79 @@ describe('demopilot CLI', () => {
     expect(io.stderr).toContain('Nothing was executed');
   });
 
+  it('init writes a config from the analysis and refuses to overwrite it', async () => {
+    const { dir, cleanup } = await makeProject({
+      'package.json': { scripts: { dev: 'vite --port 3100' }, devDependencies: { vite: '7' } },
+    });
+    try {
+      const io = testIO(cwd);
+      expect(await runCli(['init', dir], io, noBrowserDeps)).toBe(0);
+      const written = JSON.parse(
+        await readFile(join(dir, 'demopilot.config.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      expect(written).toMatchObject({ script: 'dev', port: 3100, routes: ['/'], flows: [] });
+      const again = testIO(cwd);
+      expect(await runCli(['init', dir], again, noBrowserDeps)).toBe(1);
+      expect(again.stderr).toMatch(/already exists/);
+      expect(await runCli(['init', dir, '--force'], testIO(cwd), noBrowserDeps)).toBe(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('plan uses the project config, and command-line options override it', async () => {
+    const io = testIO(cwd);
+    expect(
+      await runCli(['plan', EXAMPLE_WEB_DEMO, '--json', '--no-write'], io, noBrowserDeps),
+    ).toBe(0);
+    const plan = ExecutionPlanSchema.parse(JSON.parse(io.stdout));
+    expect(plan.steps.find((s) => s.kind === 'capture')).toMatchObject({
+      routes: ['/', '/app'],
+      flows: [{ name: 'post-update' }],
+    });
+    expect(io.stderr).toMatch(/Using config/);
+
+    const override = testIO(cwd);
+    expect(
+      await runCli(
+        ['plan', EXAMPLE_WEB_DEMO, '--json', '--no-write', '--route', '/app', '--no-video'],
+        override,
+        noBrowserDeps,
+      ),
+    ).toBe(0);
+    expect(
+      ExecutionPlanSchema.parse(JSON.parse(override.stdout)).steps.find(
+        (s) => s.kind === 'capture',
+      ),
+    ).toMatchObject({ routes: ['/app'], video: false });
+
+    const ignored = testIO(cwd);
+    expect(
+      await runCli(
+        ['plan', EXAMPLE_WEB_DEMO, '--json', '--no-write', '--no-config'],
+        ignored,
+        noBrowserDeps,
+      ),
+    ).toBe(0);
+    expect(
+      ExecutionPlanSchema.parse(JSON.parse(ignored.stdout)).steps.find((s) => s.kind === 'capture'),
+    ).toMatchObject({ routes: ['/'], flows: [] });
+  });
+
+  it('rejects a project config that tries to set security options', async () => {
+    const { dir, cleanup } = await makeProject({
+      'package.json': { scripts: { dev: 'vite' }, devDependencies: { vite: '7' } },
+      'demopilot.config.json': { isolation: 'host' },
+    });
+    try {
+      const io = testIO(cwd);
+      expect(await runCli(['plan', dir, '--no-write'], io, noBrowserDeps)).toBe(1);
+      expect(io.stderr).toMatch(/CONFIG_INVALID.*command line only/);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('returns usage errors for bad options and missing projects', async () => {
     expect(
       await runCli(['plan', EXAMPLE_WEB_DEMO, '--port', 'abc'], testIO(cwd), noBrowserDeps),
@@ -96,7 +169,7 @@ describe('demopilot CLI', () => {
   });
 
   it('planned commands say so and exit non-zero', async () => {
-    for (const argv of [['generate', '.', '--mode', 'marketing'], ['init']]) {
+    for (const argv of [['generate', '.', '--mode', 'marketing']]) {
       const io = testIO(cwd);
       expect(await runCli(argv, io, noBrowserDeps)).toBe(2);
       expect(io.stderr).toMatch(/NOT implemented yet\. Nothing was done\./);

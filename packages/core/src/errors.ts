@@ -13,7 +13,9 @@ export type DemoPilotErrorCode =
   | 'CAPTURE_FAILED'
   | 'UNSUPPORTED_PLATFORM'
   | 'SANDBOX_UNAVAILABLE'
-  | 'SANDBOX_FAILED';
+  | 'SANDBOX_FAILED'
+  | 'CONFIG_INVALID'
+  | 'CONFIG_EXISTS';
 
 /** Predictable, user-facing error with a stable machine-readable code. */
 export class DemoPilotError extends Error {

@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import {
   ExecutionPlanSchema,
+  FlowSchema,
   SCHEMA_VERSION,
   ViewportSchema,
   type ExecutionPlan,
   type ExecutionStep,
+  type Flow,
   type Isolation,
   type ProjectAnalysis,
   type Viewport,
@@ -33,6 +35,8 @@ export interface PlanOptions {
     readonly pids?: number;
   };
   readonly installTimeoutMs?: number;
+  /** Scripted interactions to record after the routes. */
+  readonly flows?: readonly Flow[];
   readonly now?: () => Date;
 }
 
@@ -138,6 +142,13 @@ export function buildExecutionPlan(
     }
   }
   const viewport = ViewportSchema.parse(options.viewport ?? DEFAULT_VIEWPORT);
+  const flows = (options.flows ?? []).map((flow) => FlowSchema.parse(flow));
+  const flowNames = new Set<string>();
+  for (const flow of flows) {
+    if (flowNames.has(flow.name))
+      throw new DemoPilotError('PLAN_INVALID_OPTION', `Duplicate flow name: ${flow.name}`);
+    flowNames.add(flow.name);
+  }
   const baseUrl = `http://localhost:${port}`;
   const pm = analysis.packageManager.name;
   const sandboxed = options.isolation === 'container';
@@ -211,13 +222,14 @@ export function buildExecutionPlan(
     {
       kind: 'capture',
       id: 'capture',
-      description: `Open ${routes.length} route(s) in headless Chromium and record`,
+      description: `Open ${routes.length} route(s)${flows.length ? ` and run ${flows.length} interaction flow(s)` : ''} in headless Chromium and record`,
       baseUrl,
       routes,
       viewport,
       screenshots: true,
       video: options.video ?? true,
       blockExternalRequests: !(options.allowExternalRequests ?? false),
+      flows,
       timeoutMs: options.captureTimeoutMs ?? 120_000,
     },
     {

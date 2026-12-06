@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
+import type { FlowAction } from '@demopilot/contracts';
 import {
   DemoPilotError,
   isLoopbackHost,
@@ -101,6 +102,39 @@ export class PlaywrightRecorder implements Recorder {
         if (step.video) await smoothScroll(page);
       }
 
+      let shotIndex = step.routes.length;
+      for (const flow of step.flows) {
+        log.info('running flow', { flow: flow.name, steps: flow.steps.length });
+        await page.goto(new URL(flow.route, step.baseUrl).toString(), {
+          waitUntil: 'load',
+          timeout: 30_000,
+        });
+        for (const [i, action] of flow.steps.entries()) {
+          try {
+            const shot = await runAction(page, action, step.baseUrl);
+            if (shot) {
+              const path = join(
+                screenshotDir,
+                `${String(++shotIndex).padStart(2, '0')}-${flow.name}-${shot}.png`,
+              );
+              await page.screenshot({ path, fullPage: false });
+              files.push({ kind: 'screenshot', path });
+            }
+          } catch (error) {
+            const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
+            throw new DemoPilotError(
+              'CAPTURE_FAILED',
+              `Flow "${flow.name}" step ${i + 1} (${action.action}) failed: ${message}`,
+            );
+          }
+        }
+        pages.push({
+          route: `${flow.route} [flow: ${flow.name}]`,
+          status: null,
+          title: await page.title(),
+        });
+      }
+
       const video = page.video();
       await context.close(); // finalises the video file
       if (video) {
@@ -121,6 +155,58 @@ export class PlaywrightRecorder implements Recorder {
       await browser?.close().catch(() => undefined);
     }
   }
+}
+
+const ACTION_TIMEOUT_MS = 10_000;
+
+/** Execute one flow action. Returns a screenshot name when the action asks for one. */
+async function runAction(
+  page: Page,
+  action: FlowAction,
+  baseUrl: string,
+): Promise<string | undefined> {
+  const opts = { timeout: ACTION_TIMEOUT_MS };
+  switch (action.action) {
+    case 'click':
+      await page.locator(action.selector).first().click(opts);
+      break;
+    case 'hover':
+      await page.locator(action.selector).first().hover(opts);
+      break;
+    case 'type':
+      await page
+        .locator(action.selector)
+        .first()
+        .pressSequentially(action.text, { ...opts, delay: action.delayMs ?? 45 });
+      break;
+    case 'press':
+      await page.keyboard.press(action.key);
+      break;
+    case 'wait':
+      await page.waitForTimeout(action.ms);
+      break;
+    case 'waitFor':
+      await page
+        .locator(action.selector)
+        .first()
+        .waitFor({ state: 'visible', ...opts });
+      break;
+    case 'scroll':
+      await page.mouse.wheel(0, action.y);
+      await page.waitForTimeout(300);
+      break;
+    case 'goto':
+      await page.goto(new URL(action.route, baseUrl).toString(), {
+        waitUntil: 'load',
+        timeout: 30_000,
+      });
+      break;
+    case 'screenshot':
+      return action.name;
+  }
+  // Short pause so each action is visible in the recording.
+  await page.waitForTimeout(250);
+  return undefined;
 }
 
 /** Scroll down the page and back so the recording shows more than the first viewport. */

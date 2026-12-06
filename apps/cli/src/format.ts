@@ -82,6 +82,11 @@ export function formatPlan(plan: ExecutionPlan): string {
         out.push(
           `     viewport ${step.viewport.width}x${step.viewport.height}; video ${step.video ? 'on' : 'off'}; external requests ${step.blockExternalRequests ? 'blocked' : 'ALLOWED'}`,
         );
+        for (const flow of step.flows) {
+          out.push(
+            `     flow:    ${flow.name} on ${flow.route} — ${flow.steps.map((a) => a.action).join(' → ')}`,
+          );
+        }
         break;
       case 'terminate':
         out.push(`     grace:   ${step.graceMs / 1000}s`);

@@ -169,6 +169,72 @@ export const WaitForUrlStepSchema = z.object({
   timeoutMs: z.number().int().positive(),
 });
 
+/* ------------------------------------------------------------------ */
+/* Interaction flows                                                   */
+/* ------------------------------------------------------------------ */
+
+const Selector = z.string().min(1).max(500);
+const RoutePath = z
+  .string()
+  .regex(/^\/(?!\/)\S*$/, 'must be a path starting with a single "/"')
+  .max(2000);
+
+/** One deterministic browser action. Selectors are Playwright selectors (CSS, text=, role=…). */
+export const FlowActionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('click'), selector: Selector }).strict(),
+  z.object({ action: z.literal('hover'), selector: Selector }).strict(),
+  z
+    .object({
+      action: z.literal('type'),
+      selector: Selector,
+      text: z.string().max(1000),
+      /** Delay between keystrokes in ms, so typing is visible in the video. */
+      delayMs: z.number().int().min(0).max(500).optional(),
+    })
+    .strict(),
+  z.object({ action: z.literal('press'), key: z.string().min(1).max(50) }).strict(),
+  z.object({ action: z.literal('wait'), ms: z.number().int().min(0).max(30_000) }).strict(),
+  z.object({ action: z.literal('waitFor'), selector: Selector }).strict(),
+  z.object({ action: z.literal('scroll'), y: z.number().int().min(-20_000).max(20_000) }).strict(),
+  z.object({ action: z.literal('goto'), route: RoutePath }).strict(),
+  z
+    .object({
+      action: z.literal('screenshot'),
+      name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/, 'lowercase letters, digits and dashes'),
+    })
+    .strict(),
+]);
+export type FlowAction = z.infer<typeof FlowActionSchema>;
+
+export const FlowSchema = z
+  .object({
+    name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/, 'lowercase letters, digits and dashes'),
+    /** Route the flow starts on. */
+    route: RoutePath,
+    steps: z.array(FlowActionSchema).min(1).max(200),
+  })
+  .strict();
+export type Flow = z.infer<typeof FlowSchema>;
+
+/**
+ * demopilot.config.json in the analyzed project. The project is untrusted, so this file
+ * may only describe WHAT to record. Security settings (isolation, network) are accepted
+ * on the command line only.
+ */
+export const ProjectConfigSchema = z
+  .object({
+    $schema: z.string().optional(),
+    script: z.string().max(100).optional(),
+    port: z.number().int().min(1).max(65_535).optional(),
+    routes: z.array(RoutePath).min(1).max(50).optional(),
+    viewport: ViewportSchema.optional(),
+    video: z.boolean().optional(),
+    startupTimeoutSeconds: z.number().positive().max(3600).optional(),
+    flows: z.array(FlowSchema).max(20).optional(),
+  })
+  .strict();
+export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
+
 export const CaptureStepSchema = z.object({
   kind: z.literal('capture'),
   id: z.string(),
@@ -180,6 +246,8 @@ export const CaptureStepSchema = z.object({
   video: z.boolean(),
   /** When true, the browser aborts every request to a non-loopback host. */
   blockExternalRequests: z.boolean(),
+  /** Scripted interactions, run after the routes. */
+  flows: z.array(FlowSchema),
   timeoutMs: z.number().int().positive(),
 });
 
