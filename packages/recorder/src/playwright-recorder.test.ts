@@ -78,7 +78,13 @@ describe.skipIf(!getBrowserStatus().installed)(
     beforeAll(async () => {
       server = createServer((req, res) => {
         const path = req.url ?? '/';
+        if (path === '/hang.png') return; // never answers: the page's load event never fires
         if (path === '/logout') loggedOut = true;
+        if (path === '/stuck') {
+          res.writeHead(200, { 'content-type': 'text/html' });
+          res.end('<title>Stuck</title><h1>Almost there</h1><img src="/hang.png">');
+          return;
+        }
         res.writeHead(200, { 'content-type': 'text/html' });
         const links = (LINKS[path] ?? []).map((href) => `<a href="${href}">${href}</a>`).join(' ');
         res.end(PAGE(path) + links);
@@ -89,6 +95,7 @@ describe.skipIf(!getBrowserStatus().installed)(
     });
 
     afterAll(async () => {
+      server.closeAllConnections();
       server.close();
       await rm(dir, { recursive: true, force: true });
     });
@@ -127,6 +134,21 @@ describe.skipIf(!getBrowserStatus().installed)(
         'session.webm',
       ]);
       for (const file of result.files) expect((await stat(file.path)).size).toBeGreaterThan(0);
+    }, 60_000);
+
+    it('records a page whose load event never fires instead of failing the capture', async () => {
+      const warnings: string[] = [];
+      const log = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
+      const result = await new PlaywrightRecorder().capture({
+        outputDir: join(dir, 'stuck'),
+        log,
+        step: step({ routes: ['/stuck', '/'] }),
+      });
+      expect(result.pages.map((p) => [p.route, p.status, p.title])).toEqual([
+        ['/stuck', 200, 'Stuck'],
+        ['/', 200, 'Test /'],
+      ]);
+      expect(warnings).toContain('page did not finish loading; recording it as it is');
     }, 60_000);
 
     it('reports which flow step failed', async () => {

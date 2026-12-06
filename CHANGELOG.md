@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Phone recordings compose well: capture with a portrait viewport (e.g. `--viewport 540x1170`).
+  - In 9:16 the phone screen fills the width, holds on the top of the page, then scrolls down.
+  - In 16:9 it sits whole in a phone-shaped window inside the frame.
+- `--sandbox-memory <MB>` for `plan`/`capture` with `--isolation container` (default 2048, shown in the plan).
+- When the app dies during recording, the error now says so ("The app stopped while it was being recorded …", pointing at memory limits), instead of reporting only the browser's timeout.
+- A navigation timeout lists the request paths the page was still waiting for. Query strings are dropped.
+
 - Narration for `compose` (ADR-0011, `docs/narration.md`). Videos are now narrated with a local speech engine.
   - Each storyboard beat has an editable `narration` line.
   - Speech engines: Kokoro through `kokoro-onnx` (preferred), macOS `say` or `espeak-ng`. Nothing is sent over the network.
@@ -37,6 +44,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - On a workspace root, `analyze` suggests a web-app package first.
 
 ### Fixed
+
+- A page whose `load` event never fires (a stuck image, a long poll) no longer fails the whole capture. The recorder waits for the HTML (30 s), gives `load` 10 s, then records the page as it is with a warning.
 
 - **Security:** more secrets files are flagged as sensitive and left out of sandbox copies: Wrangler `.dev.vars` (and variants other than templates), direnv `.envrc`, `secrets.{json,yaml,toml,env,txt}`, Terraform `*.tfvars` and `*.tfstate`. Before this fix, `--isolation container` copied a project's `.dev.vars` into the (temporary, removed-after-run) container.
 

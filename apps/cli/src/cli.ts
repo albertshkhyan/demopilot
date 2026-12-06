@@ -87,6 +87,7 @@ interface PlanCliOptions {
   allowExternalRequests?: boolean;
   startupTimeout?: number;
   isolation: 'host' | 'container';
+  sandboxMemory?: number;
   discoverRoutes?: number | true;
   discoverDepth?: number;
   /** Path from --config, false from --no-config, undefined to use <project>/demopilot.config.json. */
@@ -139,6 +140,13 @@ function parseCount(value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 100)
     throw new InvalidArgumentError('Must be an integer between 1 and 100.');
+  return n;
+}
+
+function parseMegabytes(value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 256 || n > 65_536)
+    throw new InvalidArgumentError('Must be a whole number of MB between 256 and 65536.');
   return n;
 }
 
@@ -202,6 +210,11 @@ function addPlanOptions(cmd: Command): Command {
         .default('host'),
     )
     .option(
+      '--sandbox-memory <MB>',
+      "memory limit for --isolation container (default: 2048); Docker's own VM memory also caps it",
+      parseMegabytes,
+    )
+    .option(
       '--discover-routes [max]',
       'also capture routes found by following same-origin links (default max: 10)',
       parseCount,
@@ -236,6 +249,7 @@ function toPlanOptions(o: PlanCliOptions, cmd: Command): PlanOptions {
       : {}),
     ...(fromCli('video') ? { video: o.video } : {}),
     isolation: o.isolation,
+    ...(o.sandboxMemory !== undefined ? { sandboxLimits: { memoryMb: o.sandboxMemory } } : {}),
   };
 }
 

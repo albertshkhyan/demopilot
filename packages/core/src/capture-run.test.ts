@@ -189,6 +189,54 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
     expect((await readLatestRun(out))?.manifest.status).toBe('failed');
   });
 
+  it('says the app stopped when it dies during recording, instead of blaming the browser', async () => {
+    const { dir, cleanup } = await makeProject({
+      'package.json': { scripts: { start: 'node server.js' } },
+      // Answers /, and exits like an out-of-memory kill when /die is requested.
+      'server.js': `require('node:http').createServer((q, r) => {
+        if (q.url === '/die') process.exit(137);
+        r.end('<title>ok</title>');
+      }).listen(Number(process.env.PORT), '127.0.0.1');`,
+    });
+    const dyingRecorder: Recorder = {
+      name: 'dying',
+      async capture({ step }) {
+        await fetch(new URL('/die', step.baseUrl)).catch(() => undefined);
+        for (let i = 0; i < 50; i++) {
+          if (
+            !(await fetch(step.baseUrl).then(
+              () => true,
+              () => false,
+            ))
+          )
+            break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        throw new Error('page.goto: net::ERR_EMPTY_RESPONSE');
+      },
+    };
+    try {
+      await expect(
+        runCapture({
+          projectDir: dir,
+          outputRoot: out,
+          toolVersion: 'test',
+          planOptions: { script: 'start', port: 4404 },
+          recorder: dyingRecorder,
+          approve: () => Promise.resolve(true),
+          log: silentLogger,
+        }),
+      ).rejects.toMatchObject({
+        code: 'CAPTURE_FAILED',
+        message: expect.stringMatching(
+          /^The app stopped while it was being recorded \(page\.goto: net::ERR_EMPTY_RESPONSE\)\. See app\.log\..*out of memory\.$/,
+        ) as unknown,
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('reports a launch that exits early instead of hanging', async () => {
     const { dir, cleanup } = await makeProject({
       'package.json': { scripts: { dev: 'node -e "process.exit(1)" --port 4393' } },

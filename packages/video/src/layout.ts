@@ -49,6 +49,24 @@ export function formatSpec(format: VideoFormat): FormatSpec {
 }
 
 /**
+ * The format adjusted to the recording. A portrait (phone) recording in a landscape
+ * video is fitted to the full content height inside a phone-shaped window, instead of
+ * being cropped to a strip. Otherwise the format is unchanged: in a vertical video a
+ * phone recording fills the width and pans down the page.
+ */
+export function fitSpec(spec: FormatSpec, viewport: Viewport): FormatSpec {
+  const portraitRecording = viewport.height > viewport.width;
+  const landscapeVideo = spec.width > spec.height;
+  if (!portraitRecording || !landscapeVideo) return spec;
+  const C = spec.content;
+  const width = even((C.height * viewport.width) / viewport.height);
+  return {
+    ...spec,
+    content: { x: even((spec.width - width) / 2), y: C.y, width, height: C.height },
+  };
+}
+
+/**
  * Size the content is scaled to so that it covers the box (no bars). When it is wider
  * or taller than the box, the composer pans across the overflow.
  */

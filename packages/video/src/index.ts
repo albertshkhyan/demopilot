@@ -52,7 +52,7 @@ export {
   type VoiceEngine,
   type VoiceEngineStatus,
 } from './narration.js';
-export { coverSize, formatSpec, type Box, type FormatSpec } from './layout.js';
+export { coverSize, fitSpec, formatSpec, type Box, type FormatSpec } from './layout.js';
 export {
   SHADERS,
   ShaderRenderer,

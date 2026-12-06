@@ -28,6 +28,22 @@ In the run directory:
 
 The run's `run-manifest.json` gains the `storyboard`, `composition` and `quality-validation` stages and the new artifacts.
 
+## Phone recordings
+
+For a vertical video of a mobile layout, capture with a portrait viewport and compose that run as vertical:
+
+```bash
+pnpm demopilot capture path/to/app --viewport 540x1170 --yes   # a wide phone: crisper than 390 px when scaled up
+pnpm demopilot compose --format vertical
+```
+
+- **9:16:** the phone screen fills the content width, holds on the top of the page, then scrolls down.
+- **16:9:** the whole screen sits in a phone-shaped window.
+
+Use a separate desktop capture for the landscape video.
+
+Playwright records video at the CSS viewport size (a higher device scale factor does not add pixels), so a 540 px wide viewport is scaled about 1.85× in the vertical frame.
+
 ## The storyboard
 
 Each beat has:

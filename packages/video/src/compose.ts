@@ -9,7 +9,7 @@ import type {
 } from '@demopilot/contracts';
 import { DemoPilotError } from '@demopilot/core';
 import type { Logger } from '@demopilot/logger';
-import { coverSize, formatSpec, type FormatSpec } from './layout.js';
+import { coverSize, fitSpec, formatSpec, type FormatSpec } from './layout.js';
 import { OverlayRenderer, captionHtml, cardHtml, frameHtml } from './overlays.js';
 import { runTool } from './ffmpeg.js';
 import {
@@ -133,10 +133,15 @@ export function beatArgs(options: {
         `[0:v]scale=${cover.width * 2}:${cover.height * 2},zoompan=z='min(zoom+0.0007,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${cover.width}x${cover.height}:fps=${FPS},setsar=1[s]`,
       );
     }
-    // Content wider (or taller) than its box pans across the overflow with an eased move.
+    // Content wider than its box pans across with an eased move. Taller content (a phone
+    // recording) holds on the top of the page, then scrolls down like a viewer would.
+    const ease = (p: string) => `(0.5-0.5*cos(PI*${p}))`;
+    const x = cover.width > C.width ? `(iw-ow)*${ease(`min(t/${D},1)`)}` : '(iw-ow)/2';
+    const y =
+      cover.height > C.height ? `(ih-oh)*${ease(`min(max((t/${D}-0.15)/0.75,0),1)`)}` : '(ih-oh)/2';
     graph.push(
       cover.width > C.width || cover.height > C.height
-        ? `[s]crop=${C.width}:${C.height}:x='(iw-ow)*(0.5-0.5*cos(PI*min(t/${D},1)))':y='(ih-oh)/2'[c]`
+        ? `[s]crop=${C.width}:${C.height}:x='${x}':y='${y}'[c]`
         : '[s]null[c]',
       `color=c=black:s=${W}x${H}:r=${FPS}:d=${D}[base]`,
       `[base][c]overlay=${C.x}:${C.y}:shortest=1[v0]`,
@@ -383,7 +388,7 @@ export async function composeVideos(request: ComposeRequest): Promise<ComposedVi
   const results: ComposedVideo[] = [];
   try {
     for (const format of request.formats) {
-      const spec = formatSpec(format);
+      const spec = fitSpec(formatSpec(format), timeline.viewport);
       const work = join(outDir, `.work-${format}`);
       await rm(work, { recursive: true, force: true });
       await mkdir(work, { recursive: true });

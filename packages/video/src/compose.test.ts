@@ -38,7 +38,7 @@ import {
   transitionMidpointsMs,
   whooshArgs,
 } from './soundtrack.js';
-import { coverSize, formatSpec } from './layout.js';
+import { coverSize, fitSpec, formatSpec } from './layout.js';
 import { OverlayRenderer, captionHtml, cardHtml, escapeHtml, frameHtml } from './overlays.js';
 import {
   SHADERS,
@@ -197,6 +197,34 @@ describe('filter graphs', () => {
     };
     expect(graph('vertical')).toContain("crop=1000:844:x='(iw-ow)*");
     expect(graph('landscape')).toContain('[s]null[c]');
+  });
+
+  it('fits phone recordings: a phone-shaped window in 16:9, a downward scroll in 9:16', () => {
+    const phone = { width: 540, height: 1170 };
+    const l = fitSpec(formatSpec('landscape'), phone);
+    expect(l.content).toEqual({ x: 728, y: 36, width: 466, height: 1008 });
+    expect(fitSpec(formatSpec('vertical'), phone)).toEqual(formatSpec('vertical'));
+    expect(fitSpec(formatSpec('landscape'), { width: 1280, height: 720 })).toEqual(
+      formatSpec('landscape'),
+    );
+    const beat: Beat = {
+      id: 'x',
+      purpose: 'SETUP',
+      durationMs: 4000,
+      caption: '',
+      visual: { type: 'clip', startMs: 0, endMs: 4000, speed: 1 },
+      transitionIn: 'cut',
+    };
+    const graph = (spec: ReturnType<typeof formatSpec>) => {
+      const args = beatArgs({ beat, spec, viewport: phone, source: 'v.webm', output: 'o.mp4' });
+      return args[args.indexOf('-filter_complex') + 1] ?? '';
+    };
+    const vertical = graph(formatSpec('vertical'));
+    expect(vertical).toContain(
+      "crop=1000:844:x='(iw-ow)/2':y='(ih-oh)*(0.5-0.5*cos(PI*min(max((t/4.000-0.15)/0.75,0),1)))'",
+    );
+    // Fitted: the whole phone screen shows (at most a 2 px rounding remainder is cropped).
+    expect(graph(l)).toMatch(/scale=466:10(08|10),.*crop=466:1008|scale=466:1008.*\[s\]null\[c\]/);
   });
 });
 
