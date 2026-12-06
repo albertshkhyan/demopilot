@@ -1,8 +1,9 @@
-import { stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 import {
   AiProviderIdSchema,
+  RunManifestSchema,
   ViewportSchema,
   type AiProviderId,
   type ExecutionPlan,
@@ -19,6 +20,7 @@ import {
   loadProjectConfig,
   mergeConfig,
   readLatestRun,
+  runsDir,
   runCapture,
   suggestConfig,
   writeJsonAtomic,
@@ -30,8 +32,10 @@ import { createLogger, isLogLevel, type Logger } from '@demopilot/logger';
 import { AnalysisError, analyzeProject, displayPath } from '@demopilot/project-analyzer';
 import { createModelProvider } from '@demopilot/models';
 import type { BrowserStatus } from '@demopilot/recorder';
+import type { FfmpegStatus } from '@demopilot/video';
 import {
   formatAnalysis,
+  formatCompose,
   formatFeatureInputs,
   formatFeatures,
   formatManifest,
@@ -44,6 +48,7 @@ export interface CliDeps {
   /** Lazily created so that commands which do not record never load Playwright. */
   readonly createRecorder: () => Promise<Recorder>;
   readonly browserStatus: () => Promise<BrowserStatus>;
+  readonly ffmpegStatus: () => Promise<FfmpegStatus>;
   readonly dockerStatus: () => Promise<DockerStatus>;
 }
 
@@ -51,6 +56,8 @@ export const defaultDeps: CliDeps = {
   createRecorder: async () => new (await import('@demopilot/recorder')).PlaywrightRecorder(),
   browserStatus: async () => (await import('@demopilot/recorder')).getBrowserStatus(),
   dockerStatus: getDockerStatus,
+  // Loaded lazily: @demopilot/video pulls in Playwright.
+  ffmpegStatus: async () => (await import('@demopilot/video')).getFfmpegStatus(),
 };
 
 const DEFAULT_OUT = 'demopilot-output';
@@ -77,6 +84,14 @@ interface PlanCliOptions {
   out: string;
   json?: boolean;
   write: boolean;
+}
+
+interface ComposeCliOptions {
+  format: 'landscape' | 'vertical' | 'both';
+  storyboard?: string;
+  features?: string;
+  out: string;
+  json?: boolean;
 }
 
 interface FeaturesCliOptions {
@@ -262,7 +277,7 @@ export async function runCli(
     .configureOutput({ writeOut: (s) => io.out(s), writeErr: (s) => io.err(s) })
     .addHelpText(
       'after',
-      '\nImplemented: init, analyze, plan, capture, features, status, doctor.\nPlanned (not implemented yet): generate. See ROADMAP.md.',
+      '\nImplemented: init, analyze, plan, capture, features, compose, status, doctor.\nPlanned (not implemented yet): generate. See ROADMAP.md.',
     );
 
   program
@@ -412,6 +427,80 @@ export async function runCli(
     });
 
   program
+    .command('compose')
+    .description(
+      'turn a capture run into edited demo videos: storyboard, captions, transitions, 16:9 + 9:16, QA',
+    )
+    .argument('[run]', 'run directory or run id (default: latest run)')
+    .addOption(
+      new Option('--format <format>', 'which videos to render')
+        .choices(['landscape', 'vertical', 'both'])
+        .default('both'),
+    )
+    .option('--storyboard <file>', 'use an edited storyboard.json instead of generating one')
+    .option(
+      '--features <file>',
+      'features.json from "demopilot features" for captions and the promise (default: <out>/features.json when it matches)',
+    )
+    .option('--out <dir>', 'output directory', DEFAULT_OUT)
+    .option('--json', 'print the run manifest JSON')
+    .action(async (run: string | undefined, o: ComposeCliOptions) => {
+      const status = await deps.ffmpegStatus();
+      if (!status.available) {
+        throw new DemoPilotError(
+          'COMPOSE_UNAVAILABLE',
+          `FFmpeg is required for compose (${status.missing.join(', ')}). Install it (e.g. brew install ffmpeg, apt-get install ffmpeg) and check with: demopilot doctor`,
+        );
+      }
+      const { composeRun, readFeatureReport, readStoryboard } = await import('@demopilot/video');
+      const outRoot = cwdPath(o.out);
+      let runDir: string;
+      if (run === undefined) {
+        const latest = await readLatestRun(outRoot);
+        if (!latest)
+          throw new DemoPilotError(
+            'COMPOSE_INVALID',
+            'No runs found. Run demopilot capture first.',
+          );
+        runDir = latest.runDir;
+      } else {
+        runDir =
+          /^[\w-]+$/.test(run) && !(await stat(cwdPath(run)).catch(() => undefined))
+            ? join(runsDir(outRoot), run)
+            : cwdPath(run);
+      }
+      let features =
+        o.features !== undefined ? await readFeatureReport(cwdPath(o.features)) : undefined;
+      if (!features) {
+        const candidate = await readFeatureReport(join(outRoot, 'features.json')).catch(
+          () => undefined,
+        );
+        const manifest = await readFile(join(runDir, 'run-manifest.json'), 'utf8')
+          .then((t) => RunManifestSchema.parse(JSON.parse(t)))
+          .catch(() => undefined);
+        if (candidate && manifest && candidate.projectRoot === manifest.projectRoot) {
+          features = candidate;
+          io.err(`Using ${displayPath(join(outRoot, 'features.json'))} for captions.`);
+        }
+      }
+      const result = await composeRun({
+        runDir,
+        formats: o.format === 'both' ? ['landscape', 'vertical'] : [o.format],
+        toolVersion: VERSION,
+        log: makeLogger(),
+        ...(o.storyboard !== undefined
+          ? { storyboard: await readStoryboard(cwdPath(o.storyboard)) }
+          : {}),
+        ...(features ? { features } : {}),
+      });
+      io.out(
+        o.json
+          ? JSON.stringify(result.manifest, null, 2)
+          : formatCompose(result, displayPath(runDir)),
+      );
+    });
+
+  program
     .command('status')
     .description('show the most recent capture run and its stage statuses')
     .option('--out <dir>', 'output directory', DEFAULT_OUT)
@@ -525,7 +614,7 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
       async (pm) => [pm, await findExecutable(pm)] as const,
     ),
   );
-  const ffmpeg = await findExecutable('ffmpeg');
+  const ffmpeg = await deps.ffmpegStatus();
   const dockerStatus = await deps.dockerStatus();
 
   const checks: Array<{ ok: boolean; required: boolean; label: string; detail: string }> = [
@@ -560,12 +649,12 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
         : `${dockerStatus.reason ?? 'unavailable'} — needed only for --isolation container`,
     },
     {
-      ok: ffmpeg !== undefined,
+      ok: ffmpeg.available,
       required: false,
       label: 'FFmpeg (optional)',
-      detail: ffmpeg
-        ? 'found'
-        : 'not found — not needed yet; required for video composition (Phase 5)',
+      detail: ffmpeg.available
+        ? `${ffmpeg.version ?? 'found'} — demopilot compose available`
+        : `${ffmpeg.missing.join(', ')} — needed only for demopilot compose`,
     },
   ];
   for (const c of checks)

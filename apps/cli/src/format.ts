@@ -5,6 +5,7 @@ import type {
   RunManifest,
 } from '@demopilot/contracts';
 import type { FeatureInputs, ModelProvider } from '@demopilot/core';
+import type { ComposeRunResult } from '@demopilot/video';
 
 const line = (label: string, value: string): string => `  ${label.padEnd(18)} ${value}`;
 
@@ -203,5 +204,39 @@ export function formatFeatures(r: FeatureReport): string {
     out.push('', 'Warnings');
     for (const w of r.warnings) out.push(`  ! ${w}`);
   }
+  return out.join('\n');
+}
+
+export function formatCompose(r: ComposeRunResult, runDir: string): string {
+  const out = [`Storyboard — ${r.storyboard.title}: ${r.storyboard.promise}`];
+  let t = 0;
+  for (const b of r.storyboard.beats) {
+    const what =
+      b.visual.type === 'card'
+        ? `card "${b.visual.title}"`
+        : b.visual.type === 'clip'
+          ? `recording ${(b.visual.startMs / 1000).toFixed(1)}–${(b.visual.endMs / 1000).toFixed(1)}s${b.visual.speed !== 1 ? ` ×${b.visual.speed}` : ''}`
+          : `still ${b.visual.path}`;
+    out.push(
+      `  ${(t / 1000).toFixed(1).padStart(5)}s  ${b.purpose.padEnd(7)} ${b.transitionIn === 'cut' ? '' : `(${b.transitionIn}) `}${what}${b.caption ? ` — "${b.caption}"` : ''}`,
+    );
+    t += b.durationMs;
+  }
+  if (r.issues.length) {
+    out.push('', 'Editorial warnings');
+    for (const i of r.issues) out.push(`  ! ${i.beat ? `${i.beat}: ` : ''}${i.message}`);
+  }
+  out.push('', `Videos (${runDir})`);
+  for (const v of r.qa.videos) {
+    out.push(
+      `  ${v.format.padEnd(10)} ${v.path} — ${v.width}x${v.height}, ${(v.durationMs / 1000).toFixed(1)}s`,
+    );
+    out.push(`  ${''.padEnd(10)} ${v.contactSheet} (check it before publishing)`);
+  }
+  out.push(
+    '',
+    `Automated checks ${r.qa.passed ? 'passed' : 'FAILED'}. Silent video: narration is not implemented yet.`,
+    'Edit storyboard.json and re-run with --storyboard to change captions, order, timing or transitions.',
+  );
   return out.join('\n');
 }

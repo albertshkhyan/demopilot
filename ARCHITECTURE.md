@@ -12,6 +12,8 @@ flowchart TD
   CLI --> REC
   CLI --> AN
   CLI --> MOD
+  CLI --> VID
+  VID["packages/video<br/>composition: FFmpeg + Chromium overlays"] --> CORE
   MOD["packages/models<br/>AI providers: Anthropic · OpenAI · Gemini · Ollama"] --> CORE
   REC["packages/recorder<br/>Playwright implementation of Recorder"] --> CORE
   CORE["packages/core<br/>planning · process runner · run tracking · orchestration"] --> AN
@@ -90,7 +92,7 @@ Producers validate their own output (`.parse` before returning), and consumers v
 - **Recorder port** (`core/src/recorder.ts`): today one implementation (`PlaywrightRecorder`). Planned: Maestro (mobile), PTY/asciinema-style (CLI), MCP client (MCP servers).
 - **Execution steps** are a discriminated union (`run-script`, `wait-for-url`, `capture`, `terminate`). New capabilities add new step kinds, and every step kind has to be shown to the user before approval.
 
-`models` exists since Phase 3 started. Planned packages, created only when real code needs them: `agent` (AI director with tool calling), `narration` (script + TTS), `video` (composition), `adapters` (mobile/MCP/CLI targets), and `apps/studio` (dashboard). See [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md) for the provider-independent AI design.
+`models` exists since Phase 3 started and `video` since Phase 5 started. Planned packages, created only when real code needs them: `agent` (AI director with tool calling), `narration` (script + TTS), `adapters` (mobile/MCP/CLI targets), and `apps/studio` (dashboard). See [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md) for the provider-independent AI design.
 
 ## Error handling
 

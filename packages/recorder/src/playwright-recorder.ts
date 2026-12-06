@@ -11,6 +11,7 @@ import {
   type DiscoveryResult,
   type CapturedFile,
   type CapturedPage,
+  type CapturedSegment,
   type Recorder,
 } from '@demopilot/core';
 
@@ -138,6 +139,7 @@ export class PlaywrightRecorder implements Recorder {
     let browser: Browser | undefined;
     const files: CapturedFile[] = [];
     const pages: CapturedPage[] = [];
+    const timeline: CapturedSegment[] = [];
     let blockedRequests = 0;
     const abort = (): void => void browser?.close();
     request.signal?.addEventListener('abort', abort, { once: true });
@@ -154,6 +156,9 @@ export class PlaywrightRecorder implements Recorder {
       await applyNetworkPolicy(context, step.blockExternalRequests, log, () => blockedRequests++);
 
       const page = await context.newPage();
+      // Playwright starts the page's video when the page is created.
+      const t0 = performance.now();
+      const elapsed = (): number => Math.round(performance.now() - t0);
       for (const [index, route] of step.routes.entries()) {
         const url = new URL(route, step.baseUrl).toString();
         log.info('capturing route', { route });
@@ -163,10 +168,21 @@ export class PlaywrightRecorder implements Recorder {
           screenshotDir,
           `${String(index + 1).padStart(2, '0')}-${routeSlug(route)}.png`,
         );
+        const startMs = elapsed();
         await page.screenshot({ path: shot, fullPage: false });
         files.push({ kind: 'screenshot', path: shot });
-        pages.push({ route, status: response?.status() ?? null, title: await page.title() });
+        const title = await page.title();
+        pages.push({ route, status: response?.status() ?? null, title });
         if (step.video) await smoothScroll(page);
+        timeline.push({
+          kind: 'route',
+          label: route,
+          route,
+          title,
+          startMs,
+          endMs: elapsed(),
+          screenshots: [shot],
+        });
       }
 
       let shotIndex = step.routes.length;
@@ -176,6 +192,8 @@ export class PlaywrightRecorder implements Recorder {
           waitUntil: 'load',
           timeout: 30_000,
         });
+        const startMs = elapsed();
+        const flowShots: string[] = [];
         for (const [i, action] of flow.steps.entries()) {
           try {
             const shot = await runAction(page, action, step.baseUrl);
@@ -186,6 +204,7 @@ export class PlaywrightRecorder implements Recorder {
               );
               await page.screenshot({ path, fullPage: false });
               files.push({ kind: 'screenshot', path });
+              flowShots.push(path);
             }
           } catch (error) {
             const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
@@ -195,10 +214,17 @@ export class PlaywrightRecorder implements Recorder {
             );
           }
         }
-        pages.push({
-          route: `${flow.route} [flow: ${flow.name}]`,
-          status: null,
-          title: await page.title(),
+        const title = await page.title();
+        pages.push({ route: `${flow.route} [flow: ${flow.name}]`, status: null, title });
+        if (step.video) await page.waitForTimeout(800); // let the result settle on screen
+        timeline.push({
+          kind: 'flow',
+          label: flow.name,
+          route: flow.route,
+          title,
+          startMs,
+          endMs: elapsed(),
+          screenshots: flowShots,
         });
       }
 
@@ -210,7 +236,7 @@ export class PlaywrightRecorder implements Recorder {
         await video.delete();
         files.push({ kind: 'video', path: target });
       }
-      return { files, pages, blockedRequests };
+      return { files, pages, blockedRequests, timeline };
     } catch (error) {
       if (error instanceof DemoPilotError) throw error;
       const message = error instanceof Error ? error.message : String(error);

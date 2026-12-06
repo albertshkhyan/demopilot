@@ -13,6 +13,13 @@ All notable changes to this project are documented here. The format follows [Kee
 - `demopilot.config.json`: script, port, routes, viewport, video, startup timeout and **interaction flows** (click, hover, type, press, wait, waitFor, scroll, goto, screenshot). Strictly validated. Security settings are rejected (command-line only). `--config <path>` and `--no-config` added.
 - Route discovery: `--discover-routes [max]`, `--discover-depth <n>` and a config `discover` field. The new **exploration** stage crawls same-origin links breadth-first (logout/delete-like links and downloads are never followed) and writes `discovered-routes.json`. The discovered routes are then recorded.
 - The example app ships a config with a flow that posts an update and ships a task.
+- `demopilot compose [run]`: turns a capture run into edited videos. See ADR-0010 and `docs/composition.md`.
+  - Output: `storyboard.json` (beat map), `video/demo-landscape.mp4` (1920×1080), `video/demo-vertical.mp4` (1080×1920), contact sheets and `qa-report.json`.
+  - Editorial rules contributed by Curio Thread Studio: hook on frame 0, a purpose per beat, re-hooks, hard cuts by default, at most 3 transitions on reveals only, payoff in the last third, loop ending, vertical safe zone.
+  - Captions and cards are rendered by headless Chromium (escaped text, JavaScript off, network blocked).
+  - `--storyboard` re-renders an edited storyboard; `--features` uses AI feature names for captions.
+- Captures now write `capture-timeline.json` (when each route and flow is on screen in `session.webm`). The `storyboard`, `composition` and `quality-validation` stages are implemented and shown as skipped in `capture` runs.
+- `doctor` checks FFmpeg's required filters and encoder. CI installs FFmpeg and composes the smoke-test run.
 - `demopilot features <dir> --provider anthropic|openai|gemini|ollama --model <id>`: AI feature identification → `features.json` (new `FeatureReport` schema).
   - Before anything is sent, it prints exactly what will go to which endpoint: an analysis summary and the README, both redacted and size-capped. Then it asks for approval (`--yes` for scripts).
   - New `ModelProvider` port in `core` and a `@demopilot/models` package that implements the four providers over `fetch`, without SDKs.

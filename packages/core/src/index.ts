@@ -34,10 +34,11 @@ export type {
   CaptureResult,
   CapturedFile,
   CapturedPage,
+  CapturedSegment,
   DiscoveryResult,
   Recorder,
 } from './recorder.js';
-export { IMPLEMENTED_STAGES, RunTracker } from './run-tracker.js';
+export { COMPOSE_STAGES, IMPLEMENTED_STAGES, RunTracker } from './run-tracker.js';
 export { createLauncher, type Launcher } from './launcher.js';
 export { CONTAINER_LABEL, getDockerStatus, type DockerStatus } from './sandbox/docker.js';
 export { EXCLUDED_DIRS, collectProject, type ProjectArchive } from './sandbox/tar.js';
@@ -61,3 +62,10 @@ export {
   type StructuredResult,
 } from './ai/model.js';
 export { collectFeatureInputs, identifyFeatures, type FeatureInputs } from './features.js';
+export {
+  EDITORIAL,
+  buildStoryboard,
+  clipDurationMs,
+  reviewStoryboard,
+  type StoryboardInput,
+} from './storyboard.js';

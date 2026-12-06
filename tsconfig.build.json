@@ -7,6 +7,7 @@
     { "path": "./packages/core/tsconfig.build.json" },
     { "path": "./packages/recorder/tsconfig.build.json" },
     { "path": "./packages/models/tsconfig.build.json" },
+    { "path": "./packages/video/tsconfig.build.json" },
     { "path": "./apps/cli/tsconfig.build.json" }
   ]
 }

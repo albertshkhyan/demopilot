@@ -19,6 +19,7 @@
     "@demopilot/models": "workspace:*",
     "@demopilot/project-analyzer": "workspace:*",
     "@demopilot/recorder": "workspace:*",
+    "@demopilot/video": "workspace:*",
     "commander": "15.1.0"
   }
 }

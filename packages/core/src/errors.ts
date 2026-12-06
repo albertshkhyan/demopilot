@@ -18,7 +18,10 @@ export type DemoPilotErrorCode =
   | 'CONFIG_EXISTS'
   | 'AI_NOT_CONFIGURED'
   | 'AI_PROVIDER_FAILED'
-  | 'AI_OUTPUT_INVALID';
+  | 'AI_OUTPUT_INVALID'
+  | 'COMPOSE_UNAVAILABLE'
+  | 'COMPOSE_INVALID'
+  | 'COMPOSE_FAILED';
 
 /** Predictable, user-facing error with a stable machine-readable code. */
 export class DemoPilotError extends Error {
