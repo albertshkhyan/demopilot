@@ -46,17 +46,32 @@ export function formatAnalysis(a: ProjectAnalysis): string {
 }
 
 export function formatPlan(plan: ExecutionPlan): string {
-  const out: string[] = [`Execution plan ${plan.planId.slice(0, 12)} — ${plan.projectRoot}`, ''];
+  const out: string[] = [`Execution plan ${plan.planId.slice(0, 12)} — ${plan.projectRoot}`];
+  const iso = plan.isolation;
+  out.push(
+    iso.mode === 'container'
+      ? `Isolation: Docker container — ${iso.image}\n           limits ${iso.limits.memoryMb} MB, ${iso.limits.cpus} CPU, ${iso.limits.pids} processes; network: outbound allowed\n           not copied: ${iso.excluded.join(', ')}`
+      : 'Isolation: NONE — runs directly on this machine as your user',
+    '',
+  );
   plan.steps.forEach((step, i) => {
     out.push(`  ${i + 1}. ${step.description}`);
     switch (step.kind) {
+      case 'prepare-sandbox':
+        break;
+      case 'install-dependencies':
+        out.push(`     argv:    ${JSON.stringify(step.argv)}  (inside sandbox)`);
+        out.push(`     timeout: ${step.timeoutMs / 1000}s`);
+        break;
       case 'run-script':
         out.push(`     argv:    ${JSON.stringify(step.argv)}  (no shell)`);
         out.push(`     script:  ${step.scriptBody}`);
         out.push(
           `     env:     ${Object.entries(step.env)
             .map(([k, v]) => `${k}=${v}`)
-            .join(' ')} + allowlisted system vars`,
+            .join(
+              ' ',
+            )} ${plan.isolation.mode === 'container' ? '(no host variables)' : '+ allowlisted system vars'}`,
         );
         break;
       case 'wait-for-url':

@@ -5,9 +5,11 @@ import {
   DemoPilotError,
   buildExecutionPlan,
   findExecutable,
+  getDockerStatus,
   readLatestRun,
   runCapture,
   writeJsonAtomic,
+  type DockerStatus,
   type PlanOptions,
   type Recorder,
 } from '@demopilot/core';
@@ -22,11 +24,13 @@ export interface CliDeps {
   /** Lazily created so that commands which do not record never load Playwright. */
   readonly createRecorder: () => Promise<Recorder>;
   readonly browserStatus: () => Promise<BrowserStatus>;
+  readonly dockerStatus: () => Promise<DockerStatus>;
 }
 
 export const defaultDeps: CliDeps = {
   createRecorder: async () => new (await import('@demopilot/recorder')).PlaywrightRecorder(),
   browserStatus: async () => (await import('@demopilot/recorder')).getBrowserStatus(),
+  dockerStatus: getDockerStatus,
 };
 
 const DEFAULT_OUT = 'demopilot-output';
@@ -44,6 +48,7 @@ interface PlanCliOptions {
   video: boolean;
   allowExternalRequests?: boolean;
   startupTimeout?: number;
+  isolation: 'host' | 'container';
   out: string;
   json?: boolean;
   write: boolean;
@@ -98,6 +103,14 @@ function addPlanOptions(cmd: Command): Command {
       'how long to wait for the app to respond (default: 60)',
       parseSeconds,
     )
+    .addOption(
+      new Option(
+        '--isolation <mode>',
+        'where project code runs: host (no isolation) or container (Docker sandbox)',
+      )
+        .choices(['host', 'container'])
+        .default('host'),
+    )
     .option('--out <dir>', 'output directory', DEFAULT_OUT)
     .option('--json', 'print JSON to stdout instead of a summary')
     .option('--no-write', 'do not write files to the output directory');
@@ -114,6 +127,7 @@ function toPlanOptions(o: PlanCliOptions): PlanOptions {
       : {}),
     routes: o.route,
     video: o.video,
+    isolation: o.isolation,
   };
 }
 
@@ -327,6 +341,7 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
     ),
   );
   const ffmpeg = await findExecutable('ffmpeg');
+  const dockerStatus = await deps.dockerStatus();
 
   const checks: Array<{ ok: boolean; required: boolean; label: string; detail: string }> = [
     { ok: nodeOk, required: true, label: 'Node.js >= 22.13', detail: process.versions.node },
@@ -350,6 +365,14 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
       required: true,
       label: 'Package managers on PATH',
       detail: pms.map(([pm, p]) => `${pm}${p ? '' : ' (missing)'}`).join(', '),
+    },
+    {
+      ok: dockerStatus.available,
+      required: false,
+      label: 'Docker (optional)',
+      detail: dockerStatus.available
+        ? `server ${dockerStatus.serverVersion ?? '?'} — --isolation container available`
+        : `${dockerStatus.reason ?? 'unavailable'} — needed only for --isolation container`,
     },
     {
       ok: ffmpeg !== undefined,

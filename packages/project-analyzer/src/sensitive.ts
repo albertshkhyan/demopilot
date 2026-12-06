@@ -16,6 +16,11 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\.mobileprovision$/i, 'iOS provisioning profile'],
 ];
 
+/** Reason a file name looks sensitive, or undefined. Name-based only; contents are never read. */
+export function sensitiveFileReason(fileName: string): string | undefined {
+  return RULES.find(([pattern]) => pattern.test(fileName))?.[1];
+}
+
 const SKIP_DIRS = new Set([
   'node_modules',
   '.git',
@@ -61,8 +66,8 @@ export async function findSensitiveFiles(
           await walk(join(dir, entry.name), relPath, depth + 1);
         continue;
       }
-      const rule = RULES.find(([pattern]) => pattern.test(entry.name));
-      if (rule) files.push({ path: relPath, reason: rule[1] });
+      const reason = sensitiveFileReason(entry.name);
+      if (reason) files.push({ path: relPath, reason });
     }
   };
 

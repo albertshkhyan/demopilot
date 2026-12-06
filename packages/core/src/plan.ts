@@ -5,12 +5,14 @@ import {
   ViewportSchema,
   type ExecutionPlan,
   type ExecutionStep,
+  type Isolation,
   type ProjectAnalysis,
   type Viewport,
 } from '@demopilot/contracts';
 import { inferPortFromScript } from '@demopilot/project-analyzer';
 import { LAUNCH_ENV_DEFAULTS } from './env.js';
 import { DemoPilotError } from './errors.js';
+import { EXCLUDED_DIRS } from './sandbox/tar.js';
 
 export interface PlanOptions {
   /** Script to run. Defaults to the highest-ranked launch candidate. */
@@ -23,8 +25,27 @@ export interface PlanOptions {
   readonly allowExternalRequests?: boolean;
   readonly startupTimeoutMs?: number;
   readonly captureTimeoutMs?: number;
+  /** Where project code runs. "host": no isolation (default). "container": Docker sandbox. */
+  readonly isolation?: 'host' | 'container';
+  readonly sandboxLimits?: {
+    readonly memoryMb?: number;
+    readonly cpus?: number;
+    readonly pids?: number;
+  };
+  readonly installTimeoutMs?: number;
   readonly now?: () => Date;
 }
+
+/** node:22-bookworm-slim, pinned by multi-arch index digest (verified 2026-12-06). */
+export const DEFAULT_SANDBOX_IMAGE =
+  'node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb';
+export const DEFAULT_SANDBOX_LIMITS = { memoryMb: 2048, cpus: 2, pids: 512 } as const;
+
+/** Environment additions inside the sandbox (no host values). */
+const SANDBOX_ENV: Readonly<Record<string, string>> = {
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+  NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+};
 
 export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 720 };
 const CAPTURABLE_KINDS = new Set(['web-app', 'backend-service', 'unknown']);
@@ -119,16 +140,66 @@ export function buildExecutionPlan(
   const viewport = ViewportSchema.parse(options.viewport ?? DEFAULT_VIEWPORT);
   const baseUrl = `http://localhost:${port}`;
   const pm = analysis.packageManager.name;
+  const sandboxed = options.isolation === 'container';
+  if (sandboxed && pm === 'bun') {
+    throw new DemoPilotError(
+      'PLAN_UNSUPPORTED_PROJECT',
+      'Bun projects are not supported in the container sandbox yet (the sandbox image provides npm, pnpm and yarn).',
+    );
+  }
+  // In the sandbox, pnpm and yarn come from corepack (shipped with Node in the image).
+  const pmArgv = (...args: string[]): string[] =>
+    sandboxed && pm !== 'npm' ? ['corepack', pm, ...args] : [pm, ...args];
+  const isolation: Isolation = sandboxed
+    ? {
+        mode: 'container',
+        runtime: 'docker',
+        image: DEFAULT_SANDBOX_IMAGE,
+        limits: { ...DEFAULT_SANDBOX_LIMITS, ...options.sandboxLimits },
+        network: 'bridge',
+        excluded: [
+          ...EXCLUDED_DIRS.map((d) => `${d}/`),
+          ...analysis.sensitiveFiles.map((f) => f.path),
+          'any other file whose name matches the sensitive-file rules (.env*, keys, credentials)',
+        ],
+      }
+    : { mode: 'host' };
 
-  const steps: ExecutionStep[] = [
+  const steps: ExecutionStep[] = [];
+  if (sandboxed) {
+    steps.push({
+      kind: 'prepare-sandbox',
+      id: 'sandbox',
+      description:
+        'Create a hardened Docker container and copy the project into it (no host mounts)',
+    });
+    if (analysis.dependencies.runtime + analysis.dependencies.dev > 0) {
+      const lockfile = analysis.packageManager.lockfile;
+      const installArgv =
+        pm === 'npm'
+          ? ['npm', lockfile ? 'ci' : 'install', '--no-audit', '--no-fund']
+          : pm === 'pnpm'
+            ? pmArgv('install', ...(lockfile ? ['--frozen-lockfile'] : []))
+            : pmArgv('install');
+      steps.push({
+        kind: 'install-dependencies',
+        id: 'install',
+        description: `Install dependencies inside the sandbox with "${installArgv.join(' ')}" (network access, install scripts run inside the sandbox)`,
+        argv: installArgv,
+        timeoutMs: options.installTimeoutMs ?? 10 * 60_000,
+      });
+    }
+  }
+  const runArgv = pmArgv('run', scriptName);
+  steps.push(
     {
       kind: 'run-script',
       id: 'launch',
-      description: `Start the project with "${pm} run ${scriptName}"`,
-      argv: [pm, 'run', scriptName],
+      description: `Start the project with "${runArgv.join(' ')}"${sandboxed ? ' inside the sandbox' : ''}`,
+      argv: runArgv,
       scriptBody,
       cwd: '.',
-      env: { ...LAUNCH_ENV_DEFAULTS, PORT: String(port) },
+      env: { ...LAUNCH_ENV_DEFAULTS, ...(sandboxed ? SANDBOX_ENV : {}), PORT: String(port) },
     },
     {
       kind: 'wait-for-url',
@@ -152,28 +223,38 @@ export function buildExecutionPlan(
     {
       kind: 'terminate',
       id: 'terminate',
-      description: 'Stop the launched process group (SIGTERM, then SIGKILL)',
+      description: sandboxed
+        ? 'Remove the container (stops every process in it and deletes its copy of the project)'
+        : 'Stop the launched process group (SIGTERM, then SIGKILL)',
       targetStepId: 'launch',
       graceMs: 5_000,
     },
-  ];
+  );
 
-  const risks = [
-    `Runs "${pm} run ${scriptName}", which executes this script body from package.json with YOUR user privileges: ${scriptBody}`,
-    'DemoPilot does NOT sandbox the launched process. Only approve projects you trust. The process can read and write your files and use the network.',
-    'Only allowlisted environment variables (PATH, HOME, locale, ...) are passed to the process; your API keys and tokens are withheld.',
-  ];
+  const risks = sandboxed
+    ? [
+        `Runs "${runArgv.join(' ')}" inside a Docker container. It executes this script body from package.json: ${scriptBody}`,
+        `Container: project COPIED in (no host mounts), sensitive files excluded, non-root user, no Linux capabilities, read-only root filesystem, limits ${isolation.mode === 'container' ? `${isolation.limits.memoryMb} MB / ${isolation.limits.cpus} CPU / ${isolation.limits.pids} processes` : ''}.`,
+        'The container HAS outbound network access (egress is not restricted). Code in it can reach the internet and your local network.',
+        'Container isolation depends on Docker and your kernel; it is a strong boundary for files and secrets, not a guarantee against container escapes.',
+        'No host environment variables are passed into the container.',
+      ]
+    : [
+        `Runs "${pm} run ${scriptName}", which executes this script body from package.json with YOUR user privileges: ${scriptBody}`,
+        'DemoPilot does NOT sandbox the launched process. Only approve projects you trust. The process can read and write your files and use the network. Use --isolation container to run it in a Docker sandbox.',
+        'Only allowlisted environment variables (PATH, HOME, locale, ...) are passed to the process; your API keys and tokens are withheld.',
+      ];
   for (const hook of [`pre${scriptName}`, `post${scriptName}`]) {
     const hookBody = scripts.get(hook);
     if (hookBody !== undefined) {
       risks.push(`The package manager may also run the "${hook}" lifecycle script: ${hookBody}`);
     }
   }
-  if (!analysis.dependencies.installed)
+  if (!sandboxed && !analysis.dependencies.installed)
     risks.push(
-      'Dependencies are not installed; the launch will probably fail. DemoPilot never runs install scripts.',
+      'Dependencies are not installed; the launch will probably fail. On the host, DemoPilot never runs install scripts (use --isolation container to install inside a sandbox).',
     );
-  if (analysis.sensitiveFiles.length > 0) {
+  if (!sandboxed && analysis.sensitiveFiles.length > 0) {
     risks.push(
       `The project contains ${analysis.sensitiveFiles.length} potentially sensitive file(s) (e.g. ${analysis.sensitiveFiles[0]?.path}). The app may load them and display their values, which would then appear in screenshots and video.`,
     );
@@ -189,6 +270,7 @@ export function buildExecutionPlan(
   const body = {
     schemaVersion: SCHEMA_VERSION,
     projectRoot: analysis.project.root,
+    isolation,
     steps,
     risks,
     requiresApproval: true as const,

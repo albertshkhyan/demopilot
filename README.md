@@ -49,25 +49,26 @@ flowchart LR
 
 ## Feature availability
 
-| Capability                                                              | Status         |
-| ----------------------------------------------------------------------- | -------------- |
-| Detect project type & framework (Next.js, Vite, Nuxt, Astro, Expo, …)   | ✅ Implemented |
-| Detect package manager, scripts, launch candidates, ports               | ✅ Implemented |
-| Flag sensitive files (`.env`, keys) without reading them                | ✅ Implemented |
-| Reviewable execution plan with tamper-evident plan id                   | ✅ Implemented |
-| Explicit approval before running anything                               | ✅ Implemented |
-| Launch a web app (no shell, allowlisted env, timeouts, group kill)      | ✅ Implemented |
-| Screenshots + browser video of chosen routes (Playwright/Chromium)      | ✅ Implemented |
-| Block browser requests to external hosts                                | ✅ Implemented |
-| Run manifest with per-stage status (`demopilot status`)                 | ✅ Implemented |
-| Secret redaction in logs and app output                                 | ✅ Implemented |
-| Sandboxed execution (container/VM isolation)                            | ❌ Not yet     |
-| Autonomous AI exploration, feature discovery, storyboards               | 🗓 Planned      |
-| Script generation, text-to-speech narration, subtitles                  | 🗓 Planned      |
-| Video composition (zooms, transitions, device frames, vertical formats) | 🗓 Planned      |
-| Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs      | 🗓 Planned      |
-| DemoPilot Studio (web dashboard)                                        | 🗓 Planned      |
-| `demopilot init`, `demopilot generate`                                  | 🗓 Planned      |
+| Capability                                                                                                                        | Status                  |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Detect project type & framework (Next.js, Vite, Nuxt, Astro, Expo, …)                                                             | ✅ Implemented          |
+| Detect package manager, scripts, launch candidates, ports                                                                         | ✅ Implemented          |
+| Flag sensitive files (`.env`, keys) without reading them                                                                          | ✅ Implemented          |
+| Reviewable execution plan with tamper-evident plan id                                                                             | ✅ Implemented          |
+| Explicit approval before running anything                                                                                         | ✅ Implemented          |
+| Launch a web app (no shell, allowlisted env, timeouts, group kill)                                                                | ✅ Implemented          |
+| Screenshots + browser video of chosen routes (Playwright/Chromium)                                                                | ✅ Implemented          |
+| Block browser requests to external hosts                                                                                          | ✅ Implemented          |
+| Run manifest with per-stage status (`demopilot status`)                                                                           | ✅ Implemented          |
+| Secret redaction in logs and app output                                                                                           | ✅ Implemented          |
+| Container sandbox (`--isolation container`, Docker): no host mounts, secrets excluded, non-root, no capabilities, resource limits | ✅ Implemented (opt-in) |
+| Network egress restriction inside the sandbox                                                                                     | ❌ Not yet              |
+| Autonomous AI exploration, feature discovery, storyboards                                                                         | 🗓 Planned               |
+| Script generation, text-to-speech narration, subtitles                                                                            | 🗓 Planned               |
+| Video composition (zooms, transitions, device frames, vertical formats)                                                           | 🗓 Planned               |
+| Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs                                                                | 🗓 Planned               |
+| DemoPilot Studio (web dashboard)                                                                                                  | 🗓 Planned               |
+| `demopilot init`, `demopilot generate`                                                                                            | 🗓 Planned               |
 
 See [ROADMAP.md](ROADMAP.md) for phases and progress.
 
@@ -147,6 +148,14 @@ In automation, approve a plan you have already reviewed by pinning its id:
 pnpm demopilot capture examples/web-demo --yes --expect-plan-id <planId-from-plan>
 ```
 
+### Run untrusted projects in the Docker sandbox
+
+```bash
+pnpm demopilot capture ../someone-elses-app --isolation container
+```
+
+This requires Docker (`pnpm demopilot doctor` checks it). The plan shows the pinned image digest, the limits, and exactly what is not copied. Dependencies are installed inside the container with network access, because host `node_modules` are never copied.
+
 ### 4. Check the latest run
 
 ```bash
@@ -165,7 +174,7 @@ pnpm demopilot status
 | `demopilot init`           | 🗓 Planned: exits with code 2 and does nothing |
 | `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing |
 
-Common options for `plan`/`capture`: `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
+Common options for `plan`/`capture`: `--isolation host|container`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
 
 Exit codes: `0` success, `1` error, `2` usage error or planned command, `3` plan not approved.
 
@@ -174,8 +183,9 @@ Exit codes: `0` success, `1` error, `2` usage error or planned command, `3` plan
 DemoPilot runs other people's code, so security is part of the design from day one. **Please read this before pointing it at a project you did not write.**
 
 - **Nothing runs without your approval.** `analyze` and `plan` only read files.
-- **No shell.** Only `<package-manager> run <script>` is spawned. **But that script is arbitrary code from `package.json`, and it runs with your user privileges.**
-- **Not sandboxed.** The launched process can read your files and use the network. Container isolation is planned ([threat model](docs/security/threat-model.md)).
+- **No shell.** Only `<package-manager> run <script>` is spawned. **But that script is arbitrary code from `package.json`.**
+- **Default (`--isolation host`): not sandboxed.** The script runs as your user and can read your files and use the network.
+- **`--isolation container` (Docker):** the project is _copied_ into a hardened container (no host mounts). `.env` files, keys, `node_modules` and `.git` are left out. It runs as a non-root user with no Linux capabilities, a read-only root filesystem, and memory/CPU/process limits. Dependencies are installed inside the container, and it is removed afterwards. **Outbound network is still allowed.** See the [threat model](docs/security/threat-model.md).
 - **Secrets withheld.** The process receives only allowlisted environment variables (PATH, HOME, locale…), never your API keys or tokens.
 - **Redaction.** Logs and app output are redacted for known credential formats. This is best-effort, and pixels in screenshots and video cannot be redacted.
 

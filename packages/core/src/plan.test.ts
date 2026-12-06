@@ -166,6 +166,83 @@ describe('buildExecutionPlan', () => {
   });
 });
 
+describe('buildExecutionPlan with container isolation', () => {
+  it('adds sandbox steps, pins the image, and describes container risks', () => {
+    const plan = buildExecutionPlan(
+      analysis({ sensitiveFiles: [{ path: '.env', reason: 'env' }] }),
+      { isolation: 'container', now },
+    );
+    expect(plan.steps.map((s) => s.kind)).toEqual([
+      'prepare-sandbox',
+      'install-dependencies',
+      'run-script',
+      'wait-for-url',
+      'capture',
+      'terminate',
+    ]);
+    expect(plan.isolation).toMatchObject({
+      mode: 'container',
+      runtime: 'docker',
+      network: 'bridge',
+      limits: { memoryMb: 2048, cpus: 2, pids: 512 },
+    });
+    if (plan.isolation.mode !== 'container') throw new Error('expected container');
+    expect(plan.isolation.image).toMatch(/^node:22-bookworm-slim@sha256:[a-f0-9]{64}$/);
+    expect(plan.isolation.excluded).toEqual(
+      expect.arrayContaining(['node_modules/', '.git/', '.env']),
+    );
+    expect(getStep(plan, 'install-dependencies').argv).toEqual([
+      'corepack',
+      'pnpm',
+      'install',
+      '--frozen-lockfile',
+    ]);
+    expect(getStep(plan, 'run-script').argv).toEqual(['corepack', 'pnpm', 'run', 'dev']);
+    expect(plan.risks.join('\n')).toMatch(/outbound network access/);
+    expect(plan.risks.join('\n')).not.toMatch(/does NOT sandbox/);
+    expect(plan.planId).not.toBe(buildExecutionPlan(analysis(), { now }).planId);
+  });
+
+  it('uses npm ci with a lockfile, skips install without dependencies, and refuses bun', () => {
+    const npm = buildExecutionPlan(
+      analysis({
+        packageManager: { name: 'npm', source: 'lockfile', lockfile: 'package-lock.json' },
+      }),
+      { isolation: 'container', now },
+    );
+    expect(getStep(npm, 'install-dependencies').argv).toEqual([
+      'npm',
+      'ci',
+      '--no-audit',
+      '--no-fund',
+    ]);
+    expect(getStep(npm, 'run-script').argv).toEqual(['npm', 'run', 'dev']);
+
+    const noDeps = buildExecutionPlan(
+      analysis({ dependencies: { runtime: 0, dev: 0, installed: true } }),
+      { isolation: 'container', now },
+    );
+    expect(noDeps.steps.some((s) => s.kind === 'install-dependencies')).toBe(false);
+
+    expect(
+      code(() =>
+        buildExecutionPlan(analysis({ packageManager: { name: 'bun', source: 'default' } }), {
+          isolation: 'container',
+        }),
+      ),
+    ).toBe('PLAN_UNSUPPORTED_PROJECT');
+  });
+
+  it('applies custom limits', () => {
+    const plan = buildExecutionPlan(analysis(), {
+      isolation: 'container',
+      sandboxLimits: { memoryMb: 512 },
+      now,
+    });
+    expect(plan.isolation).toMatchObject({ limits: { memoryMb: 512, cpus: 2, pids: 512 } });
+  });
+});
+
 describe('canonicalJson', () => {
   it('sorts keys recursively', () => {
     expect(canonicalJson({ b: 1, a: { d: [2, { z: 1, y: 2 }], c: undefined } })).toBe(

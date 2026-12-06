@@ -29,6 +29,7 @@ function testIO(cwd: string, interactive = false, answer = false): TestIO {
 const noBrowserDeps: CliDeps = {
   createRecorder: () => Promise.reject(new Error('recorder must not be created in this test')),
   browserStatus: () => Promise.resolve({ installed: false, executablePath: '/nowhere' }),
+  dockerStatus: () => Promise.resolve({ available: false, reason: 'test' }),
 };
 
 let cwd = '';
