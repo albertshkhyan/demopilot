@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pulseboard — Team board</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <nav>
+      <div class="brand"><span class="dot"></span> Pulseboard</div>
+      <div class="links"><a href="/">Home</a><a href="/app">Board</a></div>
+    </nav>
+    <form class="composer" id="composer">
+      <input
+        id="task-input"
+        name="task"
+        placeholder="What are you working on?"
+        autocomplete="off"
+      />
+      <button class="btn" type="submit">Add update</button>
+    </form>
+    <p class="stats" id="stats"></p>
+    <main class="board">
+      <section class="column">
+        <h2>Shipped</h2>
+        <div id="done"></div>
+      </section>
+      <section class="column">
+        <h2>In progress</h2>
+        <div id="doing"></div>
+      </section>
+      <section class="column">
+        <h2>Blocked</h2>
+        <div id="blocked"></div>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

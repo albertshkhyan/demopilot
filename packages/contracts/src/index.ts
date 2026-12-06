@@ -1,0 +1,262 @@
+/**
+ * @demopilot/contracts — typed, runtime-validated data contracts shared by every
+ * DemoPilot package. Every artifact DemoPilot writes to disk is described here.
+ *
+ * Rule: if it crosses a package boundary or is persisted, it has a schema here.
+ */
+import { z } from 'zod';
+
+export const SCHEMA_VERSION = 1 as const;
+
+/* ------------------------------------------------------------------ */
+/* Pipeline                                                            */
+/* ------------------------------------------------------------------ */
+
+/** The 15 stages of the DemoPilot pipeline, in execution order. */
+export const PIPELINE_STAGES = [
+  'discovery',
+  'analysis',
+  'environment-detection',
+  'launch',
+  'exploration',
+  'feature-identification',
+  'marketing-strategy',
+  'storyboard',
+  'interaction-planning',
+  'recording',
+  'script',
+  'voice-over',
+  'composition',
+  'quality-validation',
+  'export',
+] as const;
+
+export const StageIdSchema = z.enum(PIPELINE_STAGES);
+export type StageId = z.infer<typeof StageIdSchema>;
+
+export const StageStatusSchema = z.enum([
+  'pending',
+  'running',
+  'succeeded',
+  'failed',
+  'skipped',
+  'not_implemented',
+]);
+export type StageStatus = z.infer<typeof StageStatusSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Project analysis                                                    */
+/* ------------------------------------------------------------------ */
+
+export const ConfidenceSchema = z.enum(['high', 'medium', 'low']);
+export type Confidence = z.infer<typeof ConfidenceSchema>;
+
+export const ProjectKindSchema = z.enum([
+  'web-app',
+  'mobile-app',
+  'mcp-server',
+  'cli',
+  'backend-service',
+  'library',
+  'unknown',
+]);
+export type ProjectKind = z.infer<typeof ProjectKindSchema>;
+
+export const PackageManagerNameSchema = z.enum(['npm', 'pnpm', 'yarn', 'bun']);
+export type PackageManagerName = z.infer<typeof PackageManagerNameSchema>;
+
+export const FrameworkSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: ProjectKindSchema,
+  confidence: ConfidenceSchema,
+  /** Human-readable facts that led to the detection, e.g. "dependency: next@15.0.0". */
+  evidence: z.array(z.string()),
+  defaultPort: z.number().int().positive().optional(),
+});
+export type Framework = z.infer<typeof FrameworkSchema>;
+
+export const ScriptSchema = z.object({
+  name: z.string(),
+  /** Raw script body from package.json. Untrusted: displayed for review, never interpreted. */
+  command: z.string(),
+});
+export type Script = z.infer<typeof ScriptSchema>;
+
+export const LaunchCandidateSchema = z.object({
+  script: z.string(),
+  purpose: z.enum(['dev', 'start', 'preview', 'serve']),
+  confidence: ConfidenceSchema,
+  rationale: z.string(),
+  /** Port inferred from the script body or framework defaults, if any. */
+  inferredPort: z.number().int().positive().optional(),
+});
+export type LaunchCandidate = z.infer<typeof LaunchCandidateSchema>;
+
+export const SensitiveFileSchema = z.object({
+  /** Path relative to the project root. File contents are never read. */
+  path: z.string(),
+  reason: z.string(),
+});
+export type SensitiveFile = z.infer<typeof SensitiveFileSchema>;
+
+export const ProjectAnalysisSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  generatedAt: z.iso.datetime(),
+  tool: z.object({ name: z.literal('demopilot'), version: z.string() }),
+  project: z.object({
+    /** Display path; the user's home directory is replaced by "~". */
+    root: z.string(),
+    hasPackageJson: z.boolean(),
+    name: z.string().optional(),
+    version: z.string().optional(),
+    description: z.string().optional(),
+  }),
+  packageManager: z.object({
+    name: PackageManagerNameSchema,
+    source: z.enum(['packageManager-field', 'lockfile', 'default']),
+    lockfile: z.string().optional(),
+  }),
+  kinds: z.array(ProjectKindSchema),
+  frameworks: z.array(FrameworkSchema),
+  scripts: z.array(ScriptSchema),
+  launchCandidates: z.array(LaunchCandidateSchema),
+  dependencies: z.object({
+    runtime: z.number().int().nonnegative(),
+    dev: z.number().int().nonnegative(),
+    installed: z.boolean(),
+  }),
+  environment: z.object({
+    nodeEngine: z.string().optional(),
+    isWorkspaceRoot: z.boolean(),
+  }),
+  /** Recognised configuration/marker files present at the project root. */
+  configFiles: z.array(z.string()),
+  sensitiveFiles: z.array(SensitiveFileSchema),
+  warnings: z.array(z.string()),
+});
+export type ProjectAnalysis = z.infer<typeof ProjectAnalysisSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Execution plan                                                      */
+/* ------------------------------------------------------------------ */
+
+export const ViewportSchema = z.object({
+  width: z.number().int().min(320).max(3840),
+  height: z.number().int().min(240).max(2160),
+});
+export type Viewport = z.infer<typeof ViewportSchema>;
+
+export const RunScriptStepSchema = z.object({
+  kind: z.literal('run-script'),
+  id: z.string(),
+  description: z.string(),
+  /** Exact argv that will be spawned without a shell, e.g. ["npm", "run", "dev"]. */
+  argv: z.array(z.string()).min(1),
+  /** Script body from package.json that the package manager will execute. Shown for review. */
+  scriptBody: z.string(),
+  /** Working directory, relative to the project root. */
+  cwd: z.literal('.'),
+  /** Extra environment variables set by DemoPilot (never secrets). */
+  env: z.record(z.string(), z.string()),
+});
+
+export const WaitForUrlStepSchema = z.object({
+  kind: z.literal('wait-for-url'),
+  id: z.string(),
+  description: z.string(),
+  url: z.url(),
+  timeoutMs: z.number().int().positive(),
+});
+
+export const CaptureStepSchema = z.object({
+  kind: z.literal('capture'),
+  id: z.string(),
+  description: z.string(),
+  baseUrl: z.url(),
+  routes: z.array(z.string().startsWith('/')).min(1),
+  viewport: ViewportSchema,
+  screenshots: z.boolean(),
+  video: z.boolean(),
+  /** When true, the browser aborts every request to a non-loopback host. */
+  blockExternalRequests: z.boolean(),
+  timeoutMs: z.number().int().positive(),
+});
+
+export const TerminateStepSchema = z.object({
+  kind: z.literal('terminate'),
+  id: z.string(),
+  description: z.string(),
+  targetStepId: z.string(),
+  graceMs: z.number().int().nonnegative(),
+});
+
+export const ExecutionStepSchema = z.discriminatedUnion('kind', [
+  RunScriptStepSchema,
+  WaitForUrlStepSchema,
+  CaptureStepSchema,
+  TerminateStepSchema,
+]);
+export type ExecutionStep = z.infer<typeof ExecutionStepSchema>;
+export type RunScriptStep = z.infer<typeof RunScriptStepSchema>;
+export type WaitForUrlStep = z.infer<typeof WaitForUrlStepSchema>;
+export type CaptureStep = z.infer<typeof CaptureStepSchema>;
+export type TerminateStep = z.infer<typeof TerminateStepSchema>;
+
+export const ExecutionPlanSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  /** sha256 of the plan content (excluding generatedAt). Changes whenever anything executable changes. */
+  planId: z.string().regex(/^[a-f0-9]{64}$/),
+  generatedAt: z.iso.datetime(),
+  projectRoot: z.string(),
+  steps: z.array(ExecutionStepSchema).min(1),
+  /** Facts the user must understand before approving, e.g. "This runs arbitrary code from package.json". */
+  risks: z.array(z.string()),
+  requiresApproval: z.literal(true),
+});
+export type ExecutionPlan = z.infer<typeof ExecutionPlanSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Run manifest                                                        */
+/* ------------------------------------------------------------------ */
+
+export const ArtifactKindSchema = z.enum([
+  'project-analysis',
+  'execution-plan',
+  'screenshot',
+  'video',
+  'app-log',
+]);
+export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
+
+export const ArtifactSchema = z.object({
+  kind: ArtifactKindSchema,
+  /** Path relative to the run directory. */
+  path: z.string(),
+  bytes: z.number().int().nonnegative(),
+});
+export type Artifact = z.infer<typeof ArtifactSchema>;
+
+export const StageRecordSchema = z.object({
+  id: StageIdSchema,
+  status: StageStatusSchema,
+  startedAt: z.iso.datetime().optional(),
+  finishedAt: z.iso.datetime().optional(),
+  durationMs: z.number().nonnegative().optional(),
+  message: z.string().optional(),
+});
+export type StageRecord = z.infer<typeof StageRecordSchema>;
+
+export const RunManifestSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  runId: z.string(),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().optional(),
+  status: z.enum(['running', 'succeeded', 'failed', 'rejected']),
+  projectRoot: z.string(),
+  planId: z.string().optional(),
+  stages: z.array(StageRecordSchema),
+  artifacts: z.array(ArtifactSchema),
+  error: z.string().optional(),
+});
+export type RunManifest = z.infer<typeof RunManifestSchema>;

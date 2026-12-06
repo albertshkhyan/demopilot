@@ -1,0 +1,49 @@
+# Threat model
+
+DemoPilot's core job is to **run software it did not write** and record it. This document lists what we defend against, how, and the gaps that remain.
+
+## Assets
+
+1. The user's machine: files, credentials (`~/.ssh`, cloud CLIs, browser profiles), network position.
+2. Secrets in the user's environment (API keys, tokens).
+3. Secrets inside the analyzed project (`.env`, keys).
+4. Published output: recordings, logs and reports that may be shared publicly.
+5. Future: AI provider keys and the agent's decision-making.
+
+## Adversaries
+
+- **Malicious repository**: crafted `package.json` scripts, lifecycle hooks, symlinks, huge files, or text aimed at prompt injection.
+- **Malicious running app**: a page that tries to exfiltrate data through the browser, or prints content meant to manipulate logs or the agent.
+- **Accidental exposure**: an honest project whose UI or logs display secrets.
+
+## Controls (implemented in v0.1)
+
+| Threat                                          | Control                                                                                 | Where                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------- |
+| Code runs without the user's consent            | Static analysis only. Explicit approval of a displayed plan. Non-TTY requires `--yes`.  | `core/capture-run.ts`, CLI            |
+| Plan swapped after review                       | sha256 `planId` over canonical plan content. `--expect-plan-id` enforcement.            | `core/plan.ts`                        |
+| Shell injection via script names/args           | `spawn` with `shell:false`. Argv fixed to `<pm> run <script>`. Script names validated.  | `core/process.ts`, `core/plan.ts`     |
+| Secrets leaking into the launched app           | Environment allowlist (PATH, HOME, locale, …). Everything else withheld.                | `core/env.ts`                         |
+| Runaway or orphaned processes                   | Own process group. Startup/capture timeouts. SIGTERM→SIGKILL. Exit hook.                | `core/process.ts`                     |
+| Recording a different app on a busy port        | Refuse if the port is already in use. Refuse a `--port` that conflicts with the script. | `core/capture-run.ts`, `core/plan.ts` |
+| Browser exfiltration / tracking                 | Non-loopback requests aborted by default. Service workers blocked. Downloads refused.   | `recorder/`                           |
+| Symlink / oversized file tricks during analysis | `lstat`, no symlink following, 1 MiB read limit, bounded directory walk.                | `project-analyzer/fs-utils.ts`        |
+| Reading project secrets                         | Sensitive files detected by name only. Contents never read.                             | `project-analyzer/sensitive.ts`       |
+| Secrets in logs/app output                      | Pattern-based redaction of all log records and app output. Home directory masked.       | `logger/redact.ts`                    |
+| Running on the wrong directory                  | Refuses `/` and the home directory.                                                     | `core/capture-run.ts`                 |
+| Secrets committed to this repository            | `pnpm scan:secrets` in CI. `.gitignore` for env files and outputs.                      | `scripts/scan-secrets.mjs`            |
+
+## Known gaps (not yet mitigated)
+
+1. **No sandbox.** The approved script runs as the user with full filesystem and network access. _Planned:_ rootless container (Docker/Podman) with a read-only project mount, a writable temp overlay, no host credentials, and an egress policy. Until then, **only run trusted projects**.
+2. **No resource limits** (CPU, memory, disk, process count).
+3. **Launched-process network is unrestricted.** Only the browser is restricted.
+4. **Pixels are not redacted.** Anything the app renders is recorded.
+5. **Redaction is heuristic.** Unknown secret formats pass through.
+6. **SIGKILL of DemoPilot** can orphan the launched process group.
+7. **Package-manager behaviour**: `npm run` runs `pre<script>`/`post<script>` hooks. The plan lists them as risks, and they are covered by the plan id. Other package-manager features (e.g. `.npmrc` settings, Yarn plugins) can still change what runs and are not analyzed.
+8. **Prompt injection** is not relevant yet (no AI stages). The design is in [ai-agent.md](../architecture/ai-agent.md).
+
+## Rules for contributors
+
+Any change touching execution, environment, the browser context, redaction or approval must update this document and include tests demonstrating the control.

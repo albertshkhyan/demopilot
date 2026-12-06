@@ -1,0 +1,137 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RunManifestSchema } from '@demopilot/contracts';
+import { silentLogger } from '@demopilot/logger';
+import { EXAMPLE_WEB_DEMO, makeProject } from '../../../tests/helpers/fixtures.js';
+import { readLatestRun } from './artifacts.js';
+import { runCapture } from './capture-run.js';
+import type { Recorder } from './recorder.js';
+
+/** Fake recorder: proves the app is really serving, without needing a browser. */
+const fetchingRecorder: Recorder = {
+  name: 'fetch',
+  async capture({ step }) {
+    const pages = [];
+    for (const route of step.routes) {
+      const res = await fetch(new URL(route, step.baseUrl));
+      const html = await res.text();
+      pages.push({
+        route,
+        status: res.status,
+        title: /<title>(.*?)<\/title>/.exec(html)?.[1] ?? '',
+      });
+    }
+    return { files: [], pages, blockedRequests: 0 };
+  },
+};
+
+let out = '';
+beforeEach(async () => {
+  out = await mkdtemp(join(tmpdir(), 'demopilot-out-'));
+});
+afterEach(async () => {
+  await rm(out, { recursive: true, force: true });
+});
+
+describe.skipIf(process.platform === 'win32')('runCapture', () => {
+  it('launches the example app, records, stops it, and writes an honest manifest', async () => {
+    const result = await runCapture({
+      projectDir: EXAMPLE_WEB_DEMO,
+      outputRoot: out,
+      toolVersion: 'test',
+      planOptions: { script: 'start', routes: ['/', '/app'], port: 4391 },
+      recorder: fetchingRecorder,
+      approve: () => Promise.resolve(true),
+      log: silentLogger,
+    });
+    expect(result.manifest.status).toBe('succeeded');
+    expect(result.capture?.pages.map((p) => [p.status, p.title])).toEqual([
+      [200, 'Pulseboard — Async standups for focused teams'],
+      [200, 'Pulseboard — Team board'],
+    ]);
+    const byStatus = (s: string) =>
+      result.manifest.stages.filter((x) => x.status === s).map((x) => x.id);
+    expect(byStatus('succeeded')).toEqual([
+      'discovery',
+      'analysis',
+      'environment-detection',
+      'launch',
+      'recording',
+      'export',
+    ]);
+    expect(byStatus('not_implemented')).toHaveLength(9);
+
+    // Persisted manifest is valid and matches; the app was stopped.
+    const persisted = RunManifestSchema.parse(
+      JSON.parse(await readFile(join(result.runDir, 'run-manifest.json'), 'utf8')),
+    );
+    expect(persisted.status).toBe('succeeded');
+    expect((await readLatestRun(out))?.manifest.runId).toBe(result.manifest.runId);
+    await expect(fetch('http://localhost:4391/')).rejects.toThrow();
+    expect(await readFile(join(result.runDir, 'app.log'), 'utf8')).toContain('Pulseboard running');
+  });
+
+  it('executes nothing when the plan is rejected', async () => {
+    const { dir, cleanup } = await makeProject({
+      'package.json': {
+        scripts: { dev: "node -e \"require('fs').writeFileSync('ran','1')\" --port 4392" },
+      },
+    });
+    try {
+      const result = await runCapture({
+        projectDir: dir,
+        outputRoot: out,
+        toolVersion: 'test',
+        recorder: fetchingRecorder,
+        approve: () => Promise.resolve(false),
+        log: silentLogger,
+      });
+      expect(result.manifest.status).toBe('rejected');
+      expect(result.manifest.stages.find((s) => s.id === 'launch')?.status).toBe('skipped');
+      await expect(readFile(join(dir, 'ran'))).rejects.toThrow();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('fails with PLAN_CHANGED when the reviewed plan id does not match', async () => {
+    await expect(
+      runCapture({
+        projectDir: EXAMPLE_WEB_DEMO,
+        outputRoot: out,
+        toolVersion: 'test',
+        recorder: fetchingRecorder,
+        planOptions: { script: 'start', port: 4395 },
+        expectedPlanId: '0'.repeat(64),
+        approve: () => Promise.resolve(true),
+        log: silentLogger,
+      }),
+    ).rejects.toMatchObject({ code: 'PLAN_CHANGED' });
+    expect((await readLatestRun(out))?.manifest.status).toBe('failed');
+  });
+
+  it('reports a launch that exits early instead of hanging', async () => {
+    const { dir, cleanup } = await makeProject({
+      'package.json': { scripts: { dev: 'node -e "process.exit(1)" --port 4393' } },
+    });
+    try {
+      await expect(
+        runCapture({
+          projectDir: dir,
+          outputRoot: out,
+          toolVersion: 'test',
+          recorder: fetchingRecorder,
+          approve: () => Promise.resolve(true),
+          log: silentLogger,
+        }),
+      ).rejects.toMatchObject({ code: 'PROCESS_EXITED' });
+      const latest = await readLatestRun(out);
+      expect(latest?.manifest.stages.find((s) => s.id === 'launch')?.status).toBe('failed');
+      expect(latest?.manifest.stages.find((s) => s.id === 'recording')?.status).toBe('skipped');
+    } finally {
+      await cleanup();
+    }
+  });
+});

@@ -1,0 +1,211 @@
+# DemoPilot
+
+**You build it. We show it.**
+
+DemoPilot is an open-source agent that will turn software projects into narrated, ready-to-publish product demo videos. You point it at a project. It works out what the project is, launches it safely, finds what is worth showing, records real interactions, and produces a polished video.
+
+> [!IMPORTANT]
+> **Status: early foundation (v0.1, pre-release).** Today DemoPilot can **analyze** a local JavaScript/TypeScript project, show you an **execution plan** for review, and, after you approve it, **launch a web app and capture real screenshots and a browser video**.
+> AI exploration, narration and video composition are **not built yet**. The [feature table](#feature-availability) below shows exactly what works.
+
+[![CI](https://github.com/albertshkhyan/demopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/albertshkhyan/demopilot/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+---
+
+## Why
+
+Developers ship good software that nobody sees. A good demo video takes hours of scripting, recording, editing and voice-over. DemoPilot aims to make that a single command, built on **real** recordings of your **real** product, not mock-ups.
+
+## How it works
+
+DemoPilot is designed as a 15-stage pipeline. Each stage has a typed input, a typed output and an observable status. Stages in green work today. The rest are planned and are reported as `not_implemented` in every run manifest.
+
+```mermaid
+flowchart LR
+  subgraph today["Implemented (v0.1)"]
+    A[1 Discovery] --> B[2 Analysis] --> C[3 Environment detection]
+    C --> P{{Human approval<br/>of execution plan}}
+    P --> D[4 Launch]
+    J[10 Recording]
+    O[15 Export]
+  end
+  subgraph planned["Planned"]
+    E[5 Exploration] --> F[6 Feature identification] --> G[7 Marketing strategy]
+    G --> H[8 Storyboard] --> I[9 Interaction planning]
+    K[11 Script] --> L[12 Voice-over] --> M[13 Composition] --> N[14 Quality validation]
+  end
+  D --> E
+  I --> J
+  J --> K
+  N --> O
+  D -. v0.1 shortcut: fixed routes .-> J
+  J -. v0.1 shortcut .-> O
+  classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#000;
+  classDef todo fill:#f1f3f5,stroke:#adb5bd,color:#495057;
+  class A,B,C,D,J,O done;
+  class E,F,G,H,I,K,L,M,N todo;
+```
+
+## Feature availability
+
+| Capability                                                              | Status         |
+| ----------------------------------------------------------------------- | -------------- |
+| Detect project type & framework (Next.js, Vite, Nuxt, Astro, Expo, …)   | ✅ Implemented |
+| Detect package manager, scripts, launch candidates, ports               | ✅ Implemented |
+| Flag sensitive files (`.env`, keys) without reading them                | ✅ Implemented |
+| Reviewable execution plan with tamper-evident plan id                   | ✅ Implemented |
+| Explicit approval before running anything                               | ✅ Implemented |
+| Launch a web app (no shell, allowlisted env, timeouts, group kill)      | ✅ Implemented |
+| Screenshots + browser video of chosen routes (Playwright/Chromium)      | ✅ Implemented |
+| Block browser requests to external hosts                                | ✅ Implemented |
+| Run manifest with per-stage status (`demopilot status`)                 | ✅ Implemented |
+| Secret redaction in logs and app output                                 | ✅ Implemented |
+| Sandboxed execution (container/VM isolation)                            | ❌ Not yet     |
+| Autonomous AI exploration, feature discovery, storyboards               | 🗓 Planned      |
+| Script generation, text-to-speech narration, subtitles                  | 🗓 Planned      |
+| Video composition (zooms, transitions, device frames, vertical formats) | 🗓 Planned      |
+| Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs      | 🗓 Planned      |
+| DemoPilot Studio (web dashboard)                                        | 🗓 Planned      |
+| `demopilot init`, `demopilot generate`                                  | 🗓 Planned      |
+
+See [ROADMAP.md](ROADMAP.md) for phases and progress.
+
+## Installation
+
+DemoPilot is not published to npm yet. Run it from source.
+
+**Requirements:** Node.js ≥ 22.13, [pnpm](https://pnpm.io) (via `corepack enable`), macOS or Linux. Analysis and planning also work on Windows. Launching and capturing do not yet.
+
+```bash
+git clone https://github.com/albertshkhyan/demopilot.git
+cd demopilot
+corepack enable          # provides the pinned pnpm version
+pnpm install
+pnpm build
+pnpm browsers:install    # downloads Playwright's Chromium (~100 MB), needed for capture
+pnpm demopilot doctor    # checks your machine
+```
+
+## Usage
+
+Every example below works today against the bundled example app ([`examples/web-demo`](examples/web-demo), a small fictional product called _Pulseboard_).
+
+### 1. Analyze a project (executes nothing)
+
+```bash
+pnpm demopilot analyze examples/web-demo
+```
+
+```text
+Project analysis — pulseboard-web-demo@1.0.0
+  Root               ~/demopilot/examples/web-demo
+  Type               web-app
+  Package manager    npm (default)
+  Dependencies       0 runtime, 0 dev — installed
+
+Frameworks
+  • Node.js server script (heuristic) [web-app, low] — script "dev" runs a Node.js file directly; static HTML entry point found
+
+Launch candidates
+  • dev [high] — "dev" is a conventional dev script; port 4173 declared in the script.
+  • start [medium] — "start" is a conventional start script; no port could be inferred.
+```
+
+Writes `demopilot-output/project-analysis.json`. Use `--json` for machine-readable output and `--no-write` to skip the file.
+
+### 2. Review the execution plan (executes nothing)
+
+```bash
+pnpm demopilot plan examples/web-demo --route / --route /app
+```
+
+The plan shows the **exact argv** that will be spawned, the script body it runs, the environment it gets, what the browser will do, and the risks you are accepting. Each plan has a `planId` (sha256). Any change to what would execute produces a different id.
+
+### 3. Capture (runs only after you approve)
+
+```bash
+pnpm demopilot capture examples/web-demo --route / --route /app
+```
+
+DemoPilot prints the plan and asks `Run this plan? [y/N]`. Then it launches the app, waits for it to respond, records each route in headless Chromium, and stops the whole process group:
+
+```text
+demopilot-output/runs/<run-id>/
+├── run-manifest.json        # per-stage status, timings, artifact list
+├── project-analysis.json
+├── execution-plan.json
+├── screenshots/01-home.png
+├── screenshots/02-app.png
+├── recordings/session.webm
+└── app.log                  # the app's output, secrets redacted
+```
+
+In automation, approve a plan you have already reviewed by pinning its id:
+
+```bash
+pnpm demopilot capture examples/web-demo --yes --expect-plan-id <planId-from-plan>
+```
+
+### 4. Check the latest run
+
+```bash
+pnpm demopilot status
+```
+
+### Commands
+
+| Command                    | Status                                        |
+| -------------------------- | --------------------------------------------- |
+| `demopilot analyze <dir>`  | ✅ Static analysis → `project-analysis.json`  |
+| `demopilot plan <dir>`     | ✅ Execution plan → `execution-plan.json`     |
+| `demopilot capture <dir>`  | ✅ Approve → launch → screenshots + video     |
+| `demopilot status`         | ✅ Latest run and stage statuses              |
+| `demopilot doctor`         | ✅ Environment checks                         |
+| `demopilot init`           | 🗓 Planned: exits with code 2 and does nothing |
+| `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing |
+
+Common options for `plan`/`capture`: `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
+
+Exit codes: `0` success, `1` error, `2` usage error or planned command, `3` plan not approved.
+
+## Security
+
+DemoPilot runs other people's code, so security is part of the design from day one. **Please read this before pointing it at a project you did not write.**
+
+- **Nothing runs without your approval.** `analyze` and `plan` only read files.
+- **No shell.** Only `<package-manager> run <script>` is spawned. **But that script is arbitrary code from `package.json`, and it runs with your user privileges.**
+- **Not sandboxed.** The launched process can read your files and use the network. Container isolation is planned ([threat model](docs/security/threat-model.md)).
+- **Secrets withheld.** The process receives only allowlisted environment variables (PATH, HOME, locale…), never your API keys or tokens.
+- **Redaction.** Logs and app output are redacted for known credential formats. This is best-effort, and pixels in screenshots and video cannot be redacted.
+
+Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+
+## Development
+
+```bash
+pnpm install
+pnpm check        # lint, format check, type-check, build, tests, secret scan
+pnpm test         # Vitest (browser tests auto-skip if Chromium is missing)
+```
+
+| Path                        | Purpose                                          |
+| --------------------------- | ------------------------------------------------ |
+| `apps/cli`                  | The `demopilot` command                          |
+| `packages/contracts`        | Zod schemas for every persisted artifact         |
+| `packages/logger`           | Structured logging + secret redaction            |
+| `packages/project-analyzer` | Static project analysis and framework detectors  |
+| `packages/core`             | Planning, safe process runner, pipeline tracking |
+| `packages/recorder`         | Playwright recorder                              |
+| `examples/web-demo`         | Trusted, dependency-free example app             |
+| `docs/`                     | Architecture, ADRs, security, research           |
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) (for AI-assisted contributions).
+
+## Versioning
+
+DemoPilot follows [Semantic Versioning](https://semver.org). While the version is `0.x`, minor releases may contain breaking changes, and they are called out in [CHANGELOG.md](CHANGELOG.md). See [ADR-0007](docs/decisions/0007-versioning-and-releases.md).
+
+## License
+
+[Apache License 2.0](LICENSE). The reasoning (MIT vs Apache-2.0) is in [ADR-0002](docs/decisions/0002-license-apache-2.md).

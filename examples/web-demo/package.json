@@ -1,0 +1,12 @@
+{
+  "name": "pulseboard-web-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A tiny, dependency-free web app used to exercise the DemoPilot capture pipeline.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs --port 4173",
+    "start": "node server.mjs"
+  }
+}

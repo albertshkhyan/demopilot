@@ -1,0 +1,35 @@
+{
+  "name": "demopilot-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An autonomous AI agent that turns software projects into narrated, ready-to-publish product demo videos.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.build.json",
+    "clean": "node scripts/clean.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "scan:secrets": "node scripts/scan-secrets.mjs",
+    "check": "eslint . && prettier --check . && tsc -p tsconfig.json --noEmit && tsc -b tsconfig.build.json && vitest run && node scripts/scan-secrets.mjs",
+    "demopilot": "node apps/cli/dist/index.js",
+    "browsers:install": "node packages/recorder/node_modules/playwright/cli.js install chromium"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.7",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,68 @@
+# Roadmap
+
+Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the source of truth for progress.** Update it in the same PR that changes the status of an item, and never mark an item done unless it is implemented, tested and documented.
+
+## Phase 0 — Foundation ✅
+
+- ✅ Monorepo: pnpm workspaces, strict TypeScript, ESLint, Prettier, Vitest
+- ✅ Contracts for analysis, plan and run manifest (Zod)
+- ✅ Security model and threat model documented
+- ✅ CI (lint, format, type-check, build, tests incl. real browser e2e, secret scan)
+- ✅ ADRs, contribution guides, AGENTS.md / CLAUDE.md
+- 🗓 Enable branch protection and private vulnerability reporting settings on GitHub (repository settings)
+
+## Phase 1 — Project Intelligence 🚧
+
+- ✅ Framework/project-type detection for the JS ecosystem (static, no execution)
+- ✅ Package manager, scripts, launch candidates, port inference
+- ✅ Sensitive-file detection by name
+- ✅ Reviewable execution plan with tamper-evident plan id
+- 🗓 Monorepo awareness: list workspace apps and pick one
+- 🗓 Deeper dependency analysis (versions, engines vs local Node)
+- 🗓 Non-JS ecosystems (Python, Go, Rust, Ruby) beyond marker detection
+- 🗓 `demopilot init`: project config file (`demopilot.config.json`) for routes, port, script
+
+## Phase 2 — Web Automation 🚧
+
+- ✅ Controlled launch: no shell, allowlisted env, startup timeout, process-group termination
+- ✅ Port-in-use guard (avoid recording the wrong app)
+- ✅ Playwright capture: screenshots and video of given routes, external requests blocked
+- 🗓 Sandboxed launch (container/VM) with filesystem and network restrictions (**top priority before running untrusted repos**)
+- 🗓 Resource limits (CPU/memory) for launched processes
+- 🗓 Scripted interaction flows (click, type) defined in config
+- 🗓 Route discovery by crawling same-origin links
+- 🗓 Windows support for launching
+
+## Phase 3 — AI Director 🗓
+
+- Provider-independent model interface (OpenAI, Anthropic, Gemini, Ollama), see [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md)
+- Feature discovery from analysis + live exploration
+- Marketing strategy and storyboard generation (`storyboard.json`)
+- Autonomous interaction planning with human approval checkpoints
+- Prompt-injection defences: repository content treated as data
+
+## Phase 4 — Narration 🗓
+
+- Script generation, TTS providers (local option required), subtitles (`.srt`), timing sync
+
+## Phase 5 — Video Production 🗓
+
+- Composition (FFmpeg baseline; Remotion optional subject to licence, see ADR-0005)
+- Transitions, zooms, highlights, device frames, cursor effects
+- Exports: 16:9, 9:16, 1:1; thumbnail; social post copy
+
+## Phase 6 — Mobile Support 🗓
+
+- React Native / Expo, iOS simulators, Android emulators (Maestro or equivalent)
+
+## Phase 7 — MCP and Developer Tools 🗓
+
+- MCP server discovery and tool demonstrations, API visualisation, terminal recording
+
+## Phase 8 — DemoPilot Studio 🗓
+
+- Dashboard: projects, storyboard editor, recording timeline, preview, export controls
+
+## Phase 9 — Production Readiness 🗓
+
+- Security hardening and external review, performance, plugin ecosystem, npm packaging and distribution, GitHub-repo input

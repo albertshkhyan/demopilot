@@ -1,0 +1,123 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ExecutionPlanSchema, ProjectAnalysisSchema } from '@demopilot/contracts';
+import { EXAMPLE_WEB_DEMO } from '../../../tests/helpers/fixtures.js';
+import { runCli, type CliDeps } from './cli.js';
+import type { CliIO } from './io.js';
+
+interface TestIO extends CliIO {
+  stdout: string;
+  stderr: string;
+}
+
+function testIO(cwd: string, interactive = false, answer = false): TestIO {
+  const io: TestIO = {
+    stdout: '',
+    stderr: '',
+    out: (t) => void (io.stdout += t + '\n'),
+    err: (t) => void (io.stderr += t + '\n'),
+    interactive,
+    confirm: () => Promise.resolve(answer),
+    env: {},
+    cwd,
+  };
+  return io;
+}
+
+const noBrowserDeps: CliDeps = {
+  createRecorder: () => Promise.reject(new Error('recorder must not be created in this test')),
+  browserStatus: () => Promise.resolve({ installed: false, executablePath: '/nowhere' }),
+};
+
+let cwd = '';
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), 'demopilot-cli-'));
+});
+afterEach(async () => {
+  await rm(cwd, { recursive: true, force: true });
+});
+
+describe('demopilot CLI', () => {
+  it('analyze prints a summary and writes a schema-valid report', async () => {
+    const io = testIO(cwd);
+    expect(await runCli(['analyze', EXAMPLE_WEB_DEMO], io, noBrowserDeps)).toBe(0);
+    expect(io.stdout).toContain('pulseboard-web-demo');
+    const written = JSON.parse(
+      await readFile(join(cwd, 'demopilot-output', 'project-analysis.json'), 'utf8'),
+    ) as unknown;
+    expect(ProjectAnalysisSchema.parse(written).kinds).toEqual(['web-app']);
+  });
+
+  it('analyze --json --no-write prints JSON and writes nothing', async () => {
+    const io = testIO(cwd);
+    expect(
+      await runCli(['analyze', EXAMPLE_WEB_DEMO, '--json', '--no-write'], io, noBrowserDeps),
+    ).toBe(0);
+    expect(ProjectAnalysisSchema.parse(JSON.parse(io.stdout)).project.name).toBe(
+      'pulseboard-web-demo',
+    );
+    await expect(
+      readFile(join(cwd, 'demopilot-output', 'project-analysis.json')),
+    ).rejects.toThrow();
+  });
+
+  it('plan writes a schema-valid plan and states that nothing ran', async () => {
+    const io = testIO(cwd);
+    expect(
+      await runCli(
+        ['plan', EXAMPLE_WEB_DEMO, '--route', '/', '--route', '/app', '--viewport', '1024x768'],
+        io,
+        noBrowserDeps,
+      ),
+    ).toBe(0);
+    const plan = ExecutionPlanSchema.parse(
+      JSON.parse(await readFile(join(cwd, 'demopilot-output', 'execution-plan.json'), 'utf8')),
+    );
+    expect(plan.steps[2]).toMatchObject({
+      routes: ['/', '/app'],
+      viewport: { width: 1024, height: 768 },
+    });
+    expect(io.stderr).toContain('Nothing was executed');
+  });
+
+  it('returns usage errors for bad options and missing projects', async () => {
+    expect(
+      await runCli(['plan', EXAMPLE_WEB_DEMO, '--port', 'abc'], testIO(cwd), noBrowserDeps),
+    ).toBe(2);
+    expect(
+      await runCli(['plan', EXAMPLE_WEB_DEMO, '--viewport', 'big'], testIO(cwd), noBrowserDeps),
+    ).toBe(2);
+    const io = testIO(cwd);
+    expect(await runCli(['analyze', join(cwd, 'missing')], io, noBrowserDeps)).toBe(1);
+    expect(io.stderr).toMatch(/Not a directory/);
+  });
+
+  it('planned commands say so and exit non-zero', async () => {
+    for (const argv of [['generate', '.', '--mode', 'marketing'], ['init']]) {
+      const io = testIO(cwd);
+      expect(await runCli(argv, io, noBrowserDeps)).toBe(2);
+      expect(io.stderr).toMatch(/NOT implemented yet\. Nothing was done\./);
+    }
+  });
+
+  it('status reports when there are no runs', async () => {
+    const io = testIO(cwd);
+    expect(await runCli(['status'], io, noBrowserDeps)).toBe(1);
+    expect(io.stderr).toMatch(/No runs found/);
+  });
+
+  it('doctor fails when Chromium is missing', async () => {
+    const io = testIO(cwd);
+    expect(await runCli(['doctor'], io, noBrowserDeps)).toBe(1);
+    expect(io.stdout).toMatch(/✗ Playwright Chromium/);
+  });
+
+  it('--help and --version succeed', async () => {
+    const io = testIO(cwd);
+    expect(await runCli(['--help'], io, noBrowserDeps)).toBe(0);
+    expect(io.stdout).toMatch(/\[planned/);
+    expect(await runCli(['--version'], testIO(cwd), noBrowserDeps)).toBe(0);
+  });
+});

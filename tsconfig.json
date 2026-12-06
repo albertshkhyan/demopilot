@@ -1,0 +1,15 @@
+{
+  "//": "Editor, ESLint and type-check configuration covering sources AND tests. Builds use tsconfig.build.json.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@demopilot/contracts": ["./packages/contracts/src/index.ts"],
+      "@demopilot/logger": ["./packages/logger/src/index.ts"],
+      "@demopilot/project-analyzer": ["./packages/project-analyzer/src/index.ts"],
+      "@demopilot/core": ["./packages/core/src/index.ts"],
+      "@demopilot/recorder": ["./packages/recorder/src/index.ts"]
+    }
+  },
+  "include": ["packages/*/src/**/*.ts", "apps/*/src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
+}

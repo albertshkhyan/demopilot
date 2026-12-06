@@ -1,0 +1,242 @@
+import { createWriteStream } from 'node:fs';
+import { mkdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, parse, resolve } from 'node:path';
+import { finished } from 'node:stream/promises';
+import type { ExecutionPlan, ProjectAnalysis, RunManifest } from '@demopilot/contracts';
+import type { Logger } from '@demopilot/logger';
+import { analyzeProject, displayPath } from '@demopilot/project-analyzer';
+import { createRunId, runsDir, writeJsonAtomic } from './artifacts.js';
+import { buildChildEnv } from './env.js';
+import { DemoPilotError } from './errors.js';
+import { isPortInUse, waitForUrl } from './network.js';
+import { buildExecutionPlan, getStep, type PlanOptions } from './plan.js';
+import { findExecutable, startProcess, type ProcessHandle } from './process.js';
+import type { CaptureResult, Recorder } from './recorder.js';
+import { RunTracker } from './run-tracker.js';
+
+export interface ApprovalRequest {
+  readonly plan: ExecutionPlan;
+  readonly analysis: ProjectAnalysis;
+}
+
+export interface RunCaptureOptions {
+  readonly projectDir: string;
+  /** Output root; the run is written to <outputRoot>/runs/<runId>/. */
+  readonly outputRoot: string;
+  readonly toolVersion: string;
+  readonly planOptions?: PlanOptions;
+  readonly recorder: Recorder;
+  /** Human approval checkpoint. Nothing is executed unless this resolves to true. */
+  readonly approve: (request: ApprovalRequest) => Promise<boolean>;
+  /** If set, the run aborts unless the freshly built plan has exactly this id. */
+  readonly expectedPlanId?: string;
+  readonly log: Logger;
+  readonly signal?: AbortSignal;
+  readonly now?: () => Date;
+}
+
+export interface RunCaptureResult {
+  readonly runDir: string;
+  readonly manifest: RunManifest;
+  readonly capture?: CaptureResult;
+}
+
+/**
+ * The first working vertical slice of the pipeline:
+ * discovery → analysis → environment detection → [approval] → launch → recording → export.
+ * Stages beyond these are recorded as not_implemented in the run manifest.
+ */
+export async function runCapture(options: RunCaptureOptions): Promise<RunCaptureResult> {
+  const now = options.now ?? (() => new Date());
+  const projectRoot = resolve(options.projectDir);
+  const runId = createRunId(now());
+  const runDir = join(runsDir(resolve(options.outputRoot)), runId);
+  const log = options.log.child({ runId });
+  const tracker = new RunTracker(runDir, runId, displayPath(projectRoot), log, now);
+  await mkdir(runDir, { recursive: true });
+  await tracker.persist();
+
+  let handle: ProcessHandle | undefined;
+  const onAbort = (): void => void handle?.stop();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
+  const throwIfAborted = (): void => {
+    if (options.signal?.aborted) throw new DemoPilotError('APPROVAL_REJECTED', 'Run cancelled.');
+  };
+
+  try {
+    await tracker.stage(
+      'discovery',
+      async () => {
+        const info = await stat(projectRoot).catch(() => undefined);
+        if (!info?.isDirectory()) {
+          throw new DemoPilotError(
+            'PLAN_INVALID_OPTION',
+            `Not a directory: ${displayPath(projectRoot)}`,
+          );
+        }
+        if (projectRoot === parse(projectRoot).root || projectRoot === homedir()) {
+          throw new DemoPilotError(
+            'PLAN_INVALID_OPTION',
+            'Refusing to run on a filesystem root or home directory. Point DemoPilot at a project directory.',
+          );
+        }
+        return displayPath(projectRoot);
+      },
+      (root) => `project directory ${root}`,
+    );
+
+    const analysis = await tracker.stage(
+      'analysis',
+      async () => {
+        const result = await analyzeProject(projectRoot, { toolVersion: options.toolVersion, now });
+        const path = join(runDir, 'project-analysis.json');
+        await writeJsonAtomic(path, result);
+        await tracker.addArtifact('project-analysis', path);
+        return result;
+      },
+      (a) =>
+        `kinds: ${a.kinds.join(', ')}; frameworks: ${a.frameworks.map((f) => f.name).join(', ') || 'none'}`,
+    );
+
+    const plan = await tracker.stage(
+      'environment-detection',
+      async () => {
+        const built = buildExecutionPlan(analysis, { ...options.planOptions, now });
+        const launch = getStep(built, 'run-script');
+        const executable = launch.argv[0] ?? '';
+        if (!(await findExecutable(executable))) {
+          throw new DemoPilotError(
+            'EXECUTABLE_NOT_FOUND',
+            `"${executable}" was not found on PATH.`,
+          );
+        }
+        const port = Number(launch.env['PORT']);
+        if (await isPortInUse(port)) {
+          throw new DemoPilotError(
+            'PORT_IN_USE',
+            `Port ${port} is already in use. Refusing to continue: DemoPilot could end up recording a different application. Stop it or pass --port.`,
+          );
+        }
+        const path = join(runDir, 'execution-plan.json');
+        await writeJsonAtomic(path, built);
+        await tracker.addArtifact('execution-plan', path);
+        tracker.manifest.planId = built.planId;
+        return built;
+      },
+      (p) =>
+        `plan ${p.planId.slice(0, 12)}; ${getStep(p, 'run-script').argv.join(' ')} on ${getStep(p, 'capture').baseUrl}`,
+    );
+
+    if (options.expectedPlanId !== undefined && options.expectedPlanId !== plan.planId) {
+      throw new DemoPilotError(
+        'PLAN_CHANGED',
+        `The execution plan changed since it was reviewed (expected ${options.expectedPlanId.slice(0, 12)}, got ${plan.planId.slice(0, 12)}). Review it again.`,
+      );
+    }
+    throwIfAborted();
+    if (!(await options.approve({ plan, analysis }))) {
+      log.warn('execution plan rejected; nothing was executed');
+      await tracker.finish('rejected', 'Execution plan was not approved.');
+      return { runDir, manifest: tracker.manifest };
+    }
+    throwIfAborted();
+
+    const launchStep = getStep(plan, 'run-script');
+    const waitStep = getStep(plan, 'wait-for-url');
+    const captureStep = getStep(plan, 'capture');
+    const terminateStep = getStep(plan, 'terminate');
+    const appLogPath = join(runDir, 'app.log');
+    const appLog = createWriteStream(appLogPath, { flags: 'w' });
+
+    try {
+      await tracker.stage(
+        'launch',
+        async () => {
+          handle = startProcess({
+            argv: launchStep.argv,
+            cwd: projectRoot,
+            env: buildChildEnv(launchStep.env),
+            output: appLog,
+          });
+          const started = handle;
+          const status = await waitForUrl(waitStep.url, {
+            timeoutMs: waitStep.timeoutMs,
+            checkAbort: () =>
+              options.signal?.aborted
+                ? 'Run cancelled.'
+                : started.isRunning()
+                  ? undefined
+                  : `The launched process exited before ${waitStep.url} responded. See app.log.`,
+          });
+          return { pid: started.pid, status };
+        },
+        (r) => `pid ${r.pid}; ${waitStep.url} answered HTTP ${r.status}`,
+      );
+
+      const capture = await tracker.stage(
+        'recording',
+        () =>
+          withTimeout(
+            options.recorder.capture({
+              step: captureStep,
+              outputDir: runDir,
+              log,
+              ...(options.signal ? { signal: options.signal } : {}),
+            }),
+            captureStep.timeoutMs,
+            'Capture',
+          ),
+        (r) =>
+          `${r.files.length} file(s) from ${r.pages.length} page(s); ${r.blockedRequests} external request(s) blocked`,
+      );
+
+      await tracker.stage(
+        'export',
+        async () => {
+          for (const file of capture.files)
+            await tracker.addArtifact(file.kind === 'video' ? 'video' : 'screenshot', file.path);
+          return capture.files.length;
+        },
+        (n) => `${n} media artifact(s) recorded in run-manifest.json`,
+      );
+
+      if (handle) await stopAndLog(handle, terminateStep.graceMs, log);
+      handle = undefined;
+      appLog.end();
+      await finished(appLog);
+      await tracker.addArtifact('app-log', appLogPath);
+      await tracker.finish('succeeded');
+      return { runDir, manifest: tracker.manifest, capture };
+    } finally {
+      if (handle) await stopAndLog(handle, terminateStep.graceMs, log);
+      if (!appLog.writableEnded) appLog.end();
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await tracker.finish('failed', message);
+    throw error;
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+async function stopAndLog(handle: ProcessHandle, graceMs: number, log: Logger): Promise<void> {
+  const info = await handle.stop(graceMs);
+  log.info('launched process stopped', { pid: handle.pid, code: info.code, signal: info.signal });
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new DemoPilotError('CAPTURE_FAILED', `${label} exceeded ${ms} ms.`)),
+      ms,
+    );
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

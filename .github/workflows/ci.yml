@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm scan:secrets
+
+      - name: Install Chromium for Playwright
+        run: node packages/recorder/node_modules/playwright/cli.js install --with-deps chromium
+
+      # Fails if Chromium is missing, so browser tests can never be silently skipped in CI.
+      - run: node apps/cli/dist/index.js doctor
+
+      - run: pnpm test
+
+      - name: Smoke test — capture the example app through the real CLI
+        if: matrix.node == 22
+        run: |
+          node apps/cli/dist/index.js analyze examples/web-demo
+          node apps/cli/dist/index.js capture examples/web-demo --route / --route /app --yes
+          node apps/cli/dist/index.js status
+
+      - name: Upload smoke-test artifacts
+        if: matrix.node == 22 && always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demopilot-smoke-output
+          path: demopilot-output/
+          retention-days: 7
+          if-no-files-found: ignore
