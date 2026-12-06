@@ -237,7 +237,7 @@ DemoPilot runs other people's code, so security is part of the design from day o
 - **Nothing runs without your approval.** `analyze` and `plan` only read files.
 - **No shell.** Only `<package-manager> run <script>` is spawned. **But that script is arbitrary code from `package.json`.**
 - **Default (`--isolation host`): not sandboxed.** The script runs as your user and can read your files and use the network.
-- **`--isolation container` (Docker):** the project is _copied_ into a hardened container (no host mounts). `.env` files, keys, `node_modules` and `.git` are left out. It runs as a non-root user with no Linux capabilities, a read-only root filesystem, and memory/CPU/process limits. Dependencies are installed inside the container, and it is removed afterwards. **Outbound network is still allowed.** See the [threat model](docs/security/threat-model.md).
+- **`--isolation container` (Docker):** the project is _copied_ into a hardened container (no host mounts). Secrets files (`.env`, Wrangler `.dev.vars`, `.envrc`, `secrets.*`, Terraform variables and state, keys), `node_modules` and `.git` are left out. It runs as a non-root user with no Linux capabilities, a read-only root filesystem, and memory/CPU/process limits. Dependencies are installed inside the container, and it is removed afterwards. **Outbound network is still allowed.** See the [threat model](docs/security/threat-model.md).
 - **Secrets withheld.** The process receives only allowlisted environment variables (PATH, HOME, locale…), never your API keys or tokens.
 - **Redaction.** Logs and app output are redacted for known credential formats. This is best-effort, and pixels in screenshots and video cannot be redacted.
 

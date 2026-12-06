@@ -38,6 +38,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **Security:** more secrets files are flagged as sensitive and left out of sandbox copies: Wrangler `.dev.vars` (and variants other than templates), direnv `.envrc`, `secrets.{json,yaml,toml,env,txt}`, Terraform `*.tfvars` and `*.tfstate`. Before this fix, `--isolation container` copied a project's `.dev.vars` into the (temporary, removed-after-run) container.
+
 - The lockfile is recorded even when `package.json` has a `packageManager` field, so sandbox installs use `--frozen-lockfile`.
 - Host mode runs `corepack pnpm`/`corepack yarn`, shown in the plan, when pnpm or yarn is reachable only through corepack. Previously the launch failed with "pnpm was not found on PATH".
 

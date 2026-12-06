@@ -24,6 +24,8 @@ describe.skipIf(process.platform === 'win32')('collectProject', () => {
       'config/.env.production': 'SECRET=2',
       '.env.example': 'SECRET=',
       'certs/server.pem': 'x',
+      'apps/api/.dev.vars': 'SESSION_SIGNING_SECRET=x',
+      'apps/api/.dev.vars.example': 'SESSION_SIGNING_SECRET=',
       'node_modules/dep/index.js': 'x',
       '.git/HEAD': 'x',
     });
@@ -36,6 +38,7 @@ describe.skipIf(process.platform === 'win32')('collectProject', () => {
     expect(archive.excluded.map((e) => e.path).sort()).toEqual(
       [
         '.env',
+        'apps/api/.dev.vars',
         '.git/',
         'certs/server.pem',
         'config/.env.production',
@@ -56,8 +59,12 @@ describe.skipIf(process.platform === 'win32')('collectProject', () => {
     expect(await readFile(join(app, '.env.example'), 'utf8')).toBe('SECRET=');
     expect(await readlink(join(app, 'inside-link'))).toBe('src/index.js');
     expect((await stat(join(app, 'run.sh'))).mode & 0o111).not.toBe(0);
+    expect(await readFile(join(app, 'apps/api/.dev.vars.example'), 'utf8')).toBe(
+      'SESSION_SIGNING_SECRET=',
+    );
     for (const missing of [
       '.env',
+      'apps/api/.dev.vars',
       'config/.env.production',
       'certs/server.pem',
       'node_modules',

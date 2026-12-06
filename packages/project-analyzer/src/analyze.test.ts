@@ -120,9 +120,29 @@ describe('analyzeProject', () => {
       '.env.example': 'SECRET=',
       'certs/server.key': 'x',
       'node_modules/pkg/.env': 'x',
+      'apps/api/.dev.vars': 'SESSION_SIGNING_SECRET=x',
+      'apps/api/.dev.vars.example': 'SESSION_SIGNING_SECRET=',
+      'apps/api/.dev.vars.staging': 'x',
+      '.envrc': 'export TOKEN=x',
+      'secrets.yaml': 'x',
+      'infra/prod.tfvars': 'x',
+      'infra/terraform.tfstate': 'x',
+      'src/secrets.ts': 'export {}',
     });
     const a = await analyzeProject(dir, opts);
-    expect(a.sensitiveFiles.map((s) => s.path)).toEqual(['.env', '.env.local', 'certs/server.key']);
+    expect(a.sensitiveFiles.map((s) => s.path).sort()).toEqual(
+      [
+        '.env',
+        '.env.local',
+        '.envrc',
+        'apps/api/.dev.vars',
+        'apps/api/.dev.vars.staging',
+        'certs/server.key',
+        'infra/prod.tfvars',
+        'infra/terraform.tfstate',
+        'secrets.yaml',
+      ].sort(),
+    );
     expect(JSON.stringify(a)).not.toContain('SECRET=1');
   });
 
