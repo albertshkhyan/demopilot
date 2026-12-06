@@ -8,6 +8,13 @@ updates:
     groups:
       dev-tooling:
         dependency-type: development
+    ignore:
+      # typescript-eslint supports TypeScript < 6.1 only (ADR-0003). Lift when it supports 7.x.
+      - dependency-name: typescript
+        versions: ['>=6.1.0']
+      # Node types must match the oldest supported Node line (22).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
