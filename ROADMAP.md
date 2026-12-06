@@ -18,7 +18,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Package manager, scripts, launch candidates, port inference
 - ✅ Sensitive-file detection by name
 - ✅ Reviewable execution plan with tamper-evident plan id
-- 🗓 Monorepo awareness: list workspace apps and pick one
+- ✅ Monorepo awareness: list workspace packages (pnpm-workspace.yaml, package.json workspaces) and pick one with `--package`
 - 🗓 Deeper dependency analysis (versions, engines vs local Node)
 - 🗓 Non-JS ecosystems (Python, Go, Rust, Ruby) beyond marker detection
 - ✅ `demopilot init` and `demopilot.config.json` (script, port, routes, viewport, flows). Security settings are command-line only

@@ -205,14 +205,15 @@ export function buildExecutionPlan(
     }
   }
   const runArgv = pmArgv('run', scriptName);
+  const cwd = analysis.project.workspacePackage ?? '.';
   steps.push(
     {
       kind: 'run-script',
       id: 'launch',
-      description: `Start the project with "${runArgv.join(' ')}"${sandboxed ? ' inside the sandbox' : ''}`,
+      description: `Start the project with "${runArgv.join(' ')}"${cwd === '.' ? '' : ` in ${cwd}`}${sandboxed ? ' inside the sandbox' : ''}`,
       argv: runArgv,
       scriptBody,
-      cwd: '.',
+      cwd,
       env: { ...LAUNCH_ENV_DEFAULTS, ...(sandboxed ? SANDBOX_ENV : {}), PORT: String(port) },
     },
     {

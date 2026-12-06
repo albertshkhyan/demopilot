@@ -6,6 +6,8 @@ An optional file in the **analyzed project's root** that describes _what_ to rec
 pnpm demopilot init path/to/project
 ```
 
+In a monorepo the file is read from the directory you pass (the workspace root), also when you use `--package`.
+
 Command-line options always override the file. `--config <path>` uses another file, and `--no-config` ignores it.
 
 ## Security rule

@@ -8,6 +8,7 @@ export function formatAnalysis(a: ProjectAnalysis): string {
     `Project analysis — ${a.project.name ?? '(unnamed)'}${a.project.version ? `@${a.project.version}` : ''}`,
   );
   out.push(line('Root', a.project.root));
+  if (a.project.workspacePackage) out.push(line('Workspace package', a.project.workspacePackage));
   out.push(line('Type', a.kinds.join(', ')));
   out.push(
     line(
@@ -33,6 +34,18 @@ export function formatAnalysis(a: ProjectAnalysis): string {
   if (a.launchCandidates.length === 0) out.push('  (none)');
   for (const c of a.launchCandidates)
     out.push(`  • ${c.script} [${c.confidence}] — ${c.rationale}`);
+  if (a.workspace) {
+    out.push('', `Workspace packages (from ${a.workspace.source})`);
+    if (a.workspace.packages.length === 0) out.push('  (none found)');
+    for (const p of a.workspace.packages) {
+      const launch = p.launchScripts.length
+        ? `launch: ${p.launchScripts.join(', ')}`
+        : 'no launch script';
+      out.push(
+        `  • ${p.path}${p.name ? ` (${p.name})` : ''} — ${p.frameworks.join(', ') || p.kinds.join(', ')}; ${launch}`,
+      );
+    }
+  }
   if (a.configFiles.length) out.push('', 'Config files', `  ${a.configFiles.join(', ')}`);
   if (a.sensitiveFiles.length) {
     out.push('', 'Sensitive files (contents NOT read)');
@@ -66,6 +79,7 @@ export function formatPlan(plan: ExecutionPlan): string {
       case 'run-script':
         out.push(`     argv:    ${JSON.stringify(step.argv)}  (no shell)`);
         out.push(`     script:  ${step.scriptBody}`);
+        if (step.cwd !== '.') out.push(`     cwd:     ${step.cwd}`);
         out.push(
           `     env:     ${Object.entries(step.env)
             .map(([k, v]) => `${k}=${v}`)

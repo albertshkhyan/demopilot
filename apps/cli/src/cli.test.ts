@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExecutionPlanSchema, ProjectAnalysisSchema } from '@demopilot/contracts';
-import { EXAMPLE_WEB_DEMO, makeProject } from '../../../tests/helpers/fixtures.js';
+import { EXAMPLE_WEB_DEMO, MONOREPO_FILES, makeProject } from '../../../tests/helpers/fixtures.js';
 import { runCli, type CliDeps } from './cli.js';
 import type { CliIO } from './io.js';
 
@@ -153,6 +153,34 @@ describe('demopilot CLI', () => {
       expect(io.stderr).toMatch(/CONFIG_INVALID.*command line only/);
     } finally {
       await cleanup();
+    }
+  });
+
+  it('analyze lists workspace packages, and plan --package targets one of them', async () => {
+    const mono = await makeProject(MONOREPO_FILES);
+    try {
+      const io = testIO(cwd);
+      expect(await runCli(['analyze', mono.dir, '--no-write'], io, noBrowserDeps)).toBe(0);
+      expect(io.stdout).toContain('Workspace packages (from pnpm-workspace.yaml)');
+      expect(io.stdout).toContain(
+        '• apps/web (@mono/web) — Node.js server script (heuristic); launch: start',
+      );
+      expect(io.stdout).toContain('--package apps/web');
+
+      const planIO = testIO(cwd);
+      const args = ['plan', mono.dir, '--package', 'apps/web', '--port', '4402', '--json'];
+      expect(await runCli([...args, '--no-write'], planIO, noBrowserDeps)).toBe(0);
+      const plan = ExecutionPlanSchema.parse(JSON.parse(planIO.stdout));
+      expect(plan.steps.find((s) => s.kind === 'run-script')).toMatchObject({
+        cwd: 'apps/web',
+        argv: ['pnpm', 'run', 'start'],
+      });
+
+      const bad = testIO(cwd);
+      expect(await runCli(['plan', mono.dir, '--package', 'nope'], bad, noBrowserDeps)).toBe(1);
+      expect(bad.stderr).toContain('No workspace package "nope"');
+    } finally {
+      await mono.cleanup();
     }
   });
 

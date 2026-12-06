@@ -8,4 +8,9 @@ export {
 export { findLaunchCandidates, inferPortFromScript } from './launch.js';
 export { detectPackageManager } from './package-manager.js';
 export { findSensitiveFiles, sensitiveFileReason } from './sensitive.js';
+export {
+  findWorkspacePackages,
+  parsePnpmWorkspaceYaml,
+  selectWorkspacePackage,
+} from './workspace.js';
 export { FileTooLargeError, readRegularFile } from './fs-utils.js';

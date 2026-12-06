@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RunManifestSchema } from '@demopilot/contracts';
 import { silentLogger } from '@demopilot/logger';
-import { EXAMPLE_WEB_DEMO, makeProject } from '../../../tests/helpers/fixtures.js';
+import {
+  EXAMPLE_WEB_DEMO,
+  NPM_MONOREPO_FILES,
+  makeProject,
+} from '../../../tests/helpers/fixtures.js';
 import { readLatestRun } from './artifacts.js';
 import { runCapture } from './capture-run.js';
 import type { Recorder } from './recorder.js';
@@ -113,6 +117,26 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
     ) as { discovered: string[] };
     expect(saved.discovered).toEqual(['/app']);
     expect(result.manifest.artifacts.some((a) => a.kind === 'discovered-routes')).toBe(true);
+  });
+
+  it('launches one package of a monorepo in its own directory', async () => {
+    const mono = await makeProject(NPM_MONOREPO_FILES);
+    try {
+      const result = await runCapture({
+        projectDir: mono.dir,
+        outputRoot: out,
+        toolVersion: 'test',
+        workspacePackage: '@mono/web',
+        planOptions: { port: 4401 },
+        recorder: fetchingRecorder,
+        approve: () => Promise.resolve(true),
+        log: silentLogger,
+      });
+      expect(result.manifest.status).toBe('succeeded');
+      expect(result.capture?.pages.map((p) => p.title)).toEqual(['cwd web']);
+    } finally {
+      await mono.cleanup();
+    }
   });
 
   it('executes nothing when the plan is rejected', async () => {

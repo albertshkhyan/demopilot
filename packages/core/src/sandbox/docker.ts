@@ -230,9 +230,10 @@ export class DockerSandbox {
   }
 
   /** argv for running a command inside the sandbox with exactly the given environment additions. */
-  execArgv(argv: readonly string[], env: Readonly<Record<string, string>>): string[] {
+  execArgv(argv: readonly string[], env: Readonly<Record<string, string>>, cwd = '.'): string[] {
     const envArgs = Object.entries(env).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
-    return ['docker', 'exec', '--workdir', SANDBOX_WORKDIR, ...envArgs, this.name, ...argv];
+    const workdir = cwd === '.' ? SANDBOX_WORKDIR : `${SANDBOX_WORKDIR}/${cwd}`;
+    return ['docker', 'exec', '--workdir', workdir, ...envArgs, this.name, ...argv];
   }
 
   async remove(): Promise<void> {

@@ -100,6 +100,27 @@ export const SensitiveFileSchema = z.object({
 });
 export type SensitiveFile = z.infer<typeof SensitiveFileSchema>;
 
+/** Workspace-relative POSIX path that stays inside the project ("." for the root). */
+export const RelativePathSchema = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine(
+    (p) =>
+      p === '.' || (!p.startsWith('/') && !p.split('/').some((seg) => seg === '..' || seg === '')),
+    'must be a relative path inside the project',
+  );
+
+export const WorkspacePackageSchema = z.object({
+  name: z.string().optional(),
+  /** Path relative to the workspace root. */
+  path: RelativePathSchema,
+  kinds: z.array(ProjectKindSchema),
+  frameworks: z.array(z.string()),
+  launchScripts: z.array(z.string()),
+});
+export type WorkspacePackage = z.infer<typeof WorkspacePackageSchema>;
+
 export const ProjectAnalysisSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   generatedAt: z.iso.datetime(),
@@ -108,6 +129,8 @@ export const ProjectAnalysisSchema = z.object({
     /** Display path; the user's home directory is replaced by "~". */
     root: z.string(),
     hasPackageJson: z.boolean(),
+    /** Set when the analysis targets one package of a monorepo; root is then the workspace root. */
+    workspacePackage: RelativePathSchema.optional(),
     name: z.string().optional(),
     version: z.string().optional(),
     description: z.string().optional(),
@@ -130,6 +153,14 @@ export const ProjectAnalysisSchema = z.object({
     nodeEngine: z.string().optional(),
     isWorkspaceRoot: z.boolean(),
   }),
+  /** Packages of a monorepo, when the analyzed directory is a workspace root. */
+  workspace: z
+    .object({
+      source: z.enum(['pnpm-workspace.yaml', 'package.json']),
+      patterns: z.array(z.string()),
+      packages: z.array(WorkspacePackageSchema),
+    })
+    .optional(),
   /** Recognised configuration/marker files present at the project root. */
   configFiles: z.array(z.string()),
   sensitiveFiles: z.array(SensitiveFileSchema),
@@ -156,7 +187,7 @@ export const RunScriptStepSchema = z.object({
   /** Script body from package.json that the package manager will execute. Shown for review. */
   scriptBody: z.string(),
   /** Working directory, relative to the project root. */
-  cwd: z.literal('.'),
+  cwd: RelativePathSchema,
   /** Extra environment variables set by DemoPilot (never secrets). */
   env: z.record(z.string(), z.string()),
 });

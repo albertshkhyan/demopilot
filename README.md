@@ -61,6 +61,7 @@ flowchart LR
 | Block browser requests to external hosts                                                                                          | ✅ Implemented          |
 | Scripted interaction flows (click, type, press, wait, screenshot) via `demopilot.config.json`                                     | ✅ Implemented          |
 | Route discovery by following same-origin links (`--discover-routes`), skipping logout/delete-like links                           | ✅ Implemented          |
+| Monorepos: list workspace packages (pnpm / npm / yarn workspaces) and launch one with `--package`                                 | ✅ Implemented          |
 | Run manifest with per-stage status (`demopilot status`)                                                                           | ✅ Implemented          |
 | Secret redaction in logs and app output                                                                                           | ✅ Implemented          |
 | Container sandbox (`--isolation container`, Docker): no host mounts, secrets excluded, non-root, no capabilities, resource limits | ✅ Implemented (opt-in) |
@@ -158,6 +159,15 @@ pnpm demopilot capture ../someone-elses-app --isolation container
 
 This requires Docker (`pnpm demopilot doctor` checks it). The plan shows the pinned image digest, the limits, and exactly what is not copied. Dependencies are installed inside the container with network access, because host `node_modules` are never copied.
 
+### Monorepos
+
+```bash
+pnpm demopilot analyze path/to/monorepo                     # lists workspace packages and their launch scripts
+pnpm demopilot capture path/to/monorepo --package apps/web  # or the package name, e.g. --package @acme/web
+```
+
+`--package` only accepts a package listed by the workspace (`pnpm-workspace.yaml` or `package.json` `workspaces`), so it cannot point outside the repository. On the host the script runs in the package directory. With `--isolation container` the whole workspace is copied, dependencies are installed at the root, and the script runs in the package directory inside the container. `demopilot.config.json` is read from the directory you pass (the workspace root).
+
 ### Configure routes and interactions
 
 ```bash
@@ -184,7 +194,7 @@ pnpm demopilot status
 | `demopilot init [dir]`     | ✅ Create `demopilot.config.json` from the analysis |
 | `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing       |
 
-Common options for `plan`/`capture`: `--isolation host|container`, `--discover-routes [max]`, `--discover-depth <n>`, `--config <path>`, `--no-config`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
+Common options for `plan`/`capture`: `--package <name|path>`, `--isolation host|container`, `--discover-routes [max]`, `--discover-depth <n>`, `--config <path>`, `--no-config`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
 
 Exit codes: `0` success, `1` error, `2` usage error or planned command, `3` plan not approved.
 

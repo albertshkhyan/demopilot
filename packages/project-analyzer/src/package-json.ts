@@ -16,6 +16,8 @@ export interface PackageJsonInfo {
   readonly nodeEngine?: string;
   readonly packageManager?: string;
   readonly hasWorkspaces: boolean;
+  /** Glob patterns from "workspaces" (array form or { packages: [...] }). */
+  readonly workspacePatterns: readonly string[];
 }
 
 const MAX_STRING = 2_000;
@@ -71,7 +73,19 @@ export function parsePackageJson(text: string, warnings: string[]): PackageJsonI
     hasBin: typeof bin === 'string' || (bin !== null && typeof bin === 'object'),
     hasEntryPoint: pkg['main'] !== undefined || pkg['exports'] !== undefined,
     hasWorkspaces: pkg['workspaces'] !== undefined,
+    workspacePatterns: workspacePatterns(pkg['workspaces']),
   };
+}
+
+function workspacePatterns(value: unknown): string[] {
+  const list = Array.isArray(value)
+    ? value
+    : value !== null && typeof value === 'object'
+      ? (value as Record<string, unknown>)['packages']
+      : undefined;
+  return Array.isArray(list)
+    ? list.filter((p): p is string => typeof p === 'string' && p.length <= 200).slice(0, 100)
+    : [];
 }
 
 /** Helper for exactOptionalPropertyTypes: omit the key instead of setting undefined. */

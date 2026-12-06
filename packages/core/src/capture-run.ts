@@ -26,6 +26,8 @@ export interface RunCaptureOptions {
   /** Output root; the run is written to <outputRoot>/runs/<runId>/. */
   readonly outputRoot: string;
   readonly toolVersion: string;
+  /** Monorepo package to launch (name or path), as listed by the workspace root. */
+  readonly workspacePackage?: string;
   readonly planOptions?: PlanOptions;
   readonly recorder: Recorder;
   /** Human approval checkpoint. Nothing is executed unless this resolves to true. */
@@ -90,7 +92,13 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
     const analysis = await tracker.stage(
       'analysis',
       async () => {
-        const result = await analyzeProject(projectRoot, { toolVersion: options.toolVersion, now });
+        const result = await analyzeProject(projectRoot, {
+          toolVersion: options.toolVersion,
+          now,
+          ...(options.workspacePackage !== undefined
+            ? { workspacePackage: options.workspacePackage }
+            : {}),
+        });
         const path = join(runDir, 'project-analysis.json');
         await writeJsonAtomic(path, result);
         await tracker.addArtifact('project-analysis', path);
