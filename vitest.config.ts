@@ -12,6 +12,7 @@ export default defineConfig({
       '@demopilot/project-analyzer': src('project-analyzer'),
       '@demopilot/core': src('core'),
       '@demopilot/recorder': src('recorder'),
+      '@demopilot/models': src('models'),
     },
   },
   test: {

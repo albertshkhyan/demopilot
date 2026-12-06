@@ -16,6 +16,7 @@
     "@demopilot/contracts": "workspace:*",
     "@demopilot/core": "workspace:*",
     "@demopilot/logger": "workspace:*",
+    "@demopilot/models": "workspace:*",
     "@demopilot/project-analyzer": "workspace:*",
     "@demopilot/recorder": "workspace:*",
     "commander": "15.1.0"

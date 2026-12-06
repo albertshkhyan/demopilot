@@ -1,8 +1,14 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ExecutionPlanSchema, ProjectAnalysisSchema } from '@demopilot/contracts';
+import {
+  ExecutionPlanSchema,
+  FeatureReportSchema,
+  ProjectAnalysisSchema,
+} from '@demopilot/contracts';
 import { EXAMPLE_WEB_DEMO, MONOREPO_FILES, makeProject } from '../../../tests/helpers/fixtures.js';
 import { runCli, type CliDeps } from './cli.js';
 import type { CliIO } from './io.js';
@@ -181,6 +187,101 @@ describe('demopilot CLI', () => {
       expect(bad.stderr).toContain('No workspace package "nope"');
     } finally {
       await mono.cleanup();
+    }
+  });
+
+  it('features shows what would be sent and sends nothing without approval', async () => {
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString()));
+      req.on('end', () => {
+        requests.push(body);
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                audience: 'Small teams',
+                features: [
+                  {
+                    name: 'Async standups',
+                    summary: 'Post updates without meetings.',
+                    userValue: 'Fewer meetings',
+                    evidence: ['README: intro'],
+                    suggestedRoutes: ['/app'],
+                    confidence: 'high',
+                  },
+                ],
+              }),
+            },
+          }),
+        );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const args = [
+      'features',
+      EXAMPLE_WEB_DEMO,
+      '--provider',
+      'ollama',
+      '--model',
+      'local-model',
+      '--base-url',
+      baseUrl,
+    ];
+    try {
+      const refused = testIO(cwd);
+      expect(await runCli(args, refused, noBrowserDeps)).toBe(3);
+      expect(refused.stderr).toContain(
+        `About to send to ollama (${baseUrl}), model local-model — on this machine:`,
+      );
+      expect(refused.stderr).toMatch(/• project-analysis\.json \(/);
+      expect(refused.stderr).toContain('Nothing was sent.');
+      expect(requests).toHaveLength(0);
+
+      const io = testIO(cwd);
+      expect(await runCli([...args, '--yes', '--json'], io, noBrowserDeps)).toBe(0);
+      expect(requests).toHaveLength(1);
+      const report = FeatureReportSchema.parse(JSON.parse(io.stdout));
+      expect(report.features.map((f) => f.name)).toEqual(['Async standups']);
+      expect(report.model).toMatchObject({
+        provider: 'ollama',
+        model: 'local-model',
+        endpoint: baseUrl,
+      });
+      const written = FeatureReportSchema.parse(
+        JSON.parse(await readFile(join(cwd, 'demopilot-output', 'features.json'), 'utf8')),
+      );
+      expect(written).toEqual(report);
+
+      const text = testIO(cwd);
+      expect(await runCli([...args, '--yes', '--no-write'], text, noBrowserDeps)).toBe(0);
+      expect(text.stdout).toContain('1. Async standups [high]');
+      expect(text.stdout).toContain('AI-generated, review before use');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('features refuses to run without an API key and never reads the project env', async () => {
+    const dir = await makeProject({
+      'package.json': { name: 'x' },
+      '.env': 'ANTHROPIC_API_KEY=from-project',
+    });
+    try {
+      const io = testIO(cwd);
+      const code = await runCli(
+        ['features', dir.dir, '--provider', 'anthropic', '--model', 'm', '--yes'],
+        io,
+        noBrowserDeps,
+      );
+      expect(code).toBe(1);
+      expect(io.stderr).toContain('Set ANTHROPIC_API_KEY in your environment');
+      await expect(stat(join(cwd, 'demopilot-output', 'features.json'))).rejects.toThrow();
+    } finally {
+      await dir.cleanup();
     }
   });
 

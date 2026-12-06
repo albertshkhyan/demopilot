@@ -11,6 +11,8 @@ flowchart TD
   CLI["apps/cli<br/>demopilot command"] --> CORE
   CLI --> REC
   CLI --> AN
+  CLI --> MOD
+  MOD["packages/models<br/>AI providers: Anthropic · OpenAI · Gemini · Ollama"] --> CORE
   REC["packages/recorder<br/>Playwright implementation of Recorder"] --> CORE
   CORE["packages/core<br/>planning · process runner · run tracking · orchestration"] --> AN
   CORE --> LOG
@@ -24,7 +26,8 @@ flowchart TD
 Dependency rules:
 
 - `contracts` and `logger` depend on nothing internal.
-- `core` defines **ports** (e.g. `Recorder`) and never imports implementations. `recorder` implements the port, and the CLI wires them together. This keeps Playwright out of `core` and allows future recorders (mobile via Maestro, terminal via PTY) to be added without touching it.
+- `core` defines **ports** (e.g. `Recorder`, `ModelProvider`) and never imports implementations. `models` implements `ModelProvider` over plain `fetch` (no SDKs, see [ADR-0009](docs/decisions/0009-model-provider-interface.md)).
+- `recorder` implements the port, and the CLI wires them together. This keeps Playwright out of `core` and allows future recorders (mobile via Maestro, terminal via PTY) to be added without touching it.
 - Nothing imports `apps/*`.
 
 ## The pipeline
@@ -87,7 +90,7 @@ Producers validate their own output (`.parse` before returning), and consumers v
 - **Recorder port** (`core/src/recorder.ts`): today one implementation (`PlaywrightRecorder`). Planned: Maestro (mobile), PTY/asciinema-style (CLI), MCP client (MCP servers).
 - **Execution steps** are a discriminated union (`run-script`, `wait-for-url`, `capture`, `terminate`). New capabilities add new step kinds, and every step kind has to be shown to the user before approval.
 
-Planned packages, created only when real code needs them: `agent` (AI director), `narration` (script + TTS), `video` (composition), `adapters` (mobile/MCP/CLI targets), and `apps/studio` (dashboard). See [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md) for the provider-independent AI design.
+`models` exists since Phase 3 started. Planned packages, created only when real code needs them: `agent` (AI director with tool calling), `narration` (script + TTS), `video` (composition), `adapters` (mobile/MCP/CLI targets), and `apps/studio` (dashboard). See [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md) for the provider-independent AI design.
 
 ## Error handling
 

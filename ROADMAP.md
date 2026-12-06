@@ -35,13 +35,13 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Route discovery by crawling same-origin links (`--discover-routes`), the first part of the exploration stage
 - 🗓 Windows support for launching
 
-## Phase 3 — AI Director 🗓
+## Phase 3 — AI Director 🚧
 
-- Provider-independent model interface (OpenAI, Anthropic, Gemini, Ollama), see [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md)
-- Feature discovery from analysis + live exploration
+- ✅ Provider-independent model interface (OpenAI, Anthropic, Gemini, Ollama) over plain HTTP, with Zod-validated structured output ([ADR-0009](docs/decisions/0009-model-provider-interface.md)). Tested against wire-format fakes; live APIs are not exercised in CI
+- 🚧 Feature discovery: `demopilot features` uses the analysis + README. Live exploration input and integration into `capture` are missing
 - Marketing strategy and storyboard generation (`storyboard.json`)
 - Autonomous interaction planning with human approval checkpoints
-- Prompt-injection defences: repository content treated as data
+- 🚧 Prompt-injection defences: implemented for data-only model calls (nonce-fenced untrusted data, no tools, strict schemas, redaction, consent before sending). Tool-call gating and budgets come with the first tool-using stage
 
 ## Phase 4 — Narration 🗓
 

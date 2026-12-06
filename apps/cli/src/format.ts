@@ -1,4 +1,10 @@
-import type { ExecutionPlan, ProjectAnalysis, RunManifest } from '@demopilot/contracts';
+import type {
+  ExecutionPlan,
+  FeatureReport,
+  ProjectAnalysis,
+  RunManifest,
+} from '@demopilot/contracts';
+import type { FeatureInputs, ModelProvider } from '@demopilot/core';
 
 const line = (label: string, value: string): string => `  ${label.padEnd(18)} ${value}`;
 
@@ -155,4 +161,47 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function formatFeatureInputs(provider: ModelProvider, inputs: FeatureInputs): string {
+  const local = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/.test(provider.endpoint);
+  const out = [
+    `About to send to ${provider.id} (${provider.endpoint}), model ${provider.model}${local ? ' — on this machine' : ''}:`,
+  ];
+  for (const d of inputs.documents) {
+    const notes = [
+      d.record.truncated ? 'truncated' : '',
+      d.record.redactions ? `${d.record.redactions} redacted` : '',
+    ].filter(Boolean);
+    out.push(
+      `  • ${d.source} (${formatBytes(d.record.bytes)}${notes.length ? `, ${notes.join(', ')}` : ''})`,
+    );
+  }
+  out.push(
+    '  Nothing else from the project is read or sent. Sensitive files are never read.',
+    '  The model gets no tools: its answer is validated data, saved for you to review.',
+  );
+  for (const w of inputs.warnings) out.push(`  ! ${w}`);
+  return out.join('\n');
+}
+
+export function formatFeatures(r: FeatureReport): string {
+  const out = [
+    `Features — ${r.projectRoot} (${r.model.provider} ${r.model.model}; AI-generated, review before use)`,
+  ];
+  if (r.audience) out.push(line('Audience', r.audience));
+  out.push('');
+  if (r.features.length === 0) out.push('  (no features identified)');
+  r.features.forEach((f, i) => {
+    out.push(`  ${i + 1}. ${f.name} [${f.confidence}]`);
+    if (f.summary) out.push(`     ${f.summary}`);
+    if (f.userValue) out.push(`     value:   ${f.userValue}`);
+    for (const e of f.evidence) out.push(`     source:  ${e}`);
+    if (f.suggestedRoutes.length) out.push(`     routes:  ${f.suggestedRoutes.join(', ')}`);
+  });
+  if (r.warnings.length) {
+    out.push('', 'Warnings');
+    for (const w of r.warnings) out.push(`  ! ${w}`);
+  }
+  return out.join('\n');
 }

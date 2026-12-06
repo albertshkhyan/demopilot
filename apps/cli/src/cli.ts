@@ -1,10 +1,18 @@
 import { stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
-import { ViewportSchema, type ExecutionPlan, type Viewport } from '@demopilot/contracts';
+import {
+  AiProviderIdSchema,
+  ViewportSchema,
+  type AiProviderId,
+  type ExecutionPlan,
+  type Viewport,
+} from '@demopilot/contracts';
 import {
   CONFIG_FILE,
   DemoPilotError,
+  collectFeatureInputs,
+  identifyFeatures,
   buildExecutionPlan,
   findExecutable,
   getDockerStatus,
@@ -20,8 +28,15 @@ import {
 } from '@demopilot/core';
 import { createLogger, isLogLevel, type Logger } from '@demopilot/logger';
 import { AnalysisError, analyzeProject, displayPath } from '@demopilot/project-analyzer';
+import { createModelProvider } from '@demopilot/models';
 import type { BrowserStatus } from '@demopilot/recorder';
-import { formatAnalysis, formatManifest, formatPlan } from './format.js';
+import {
+  formatAnalysis,
+  formatFeatureInputs,
+  formatFeatures,
+  formatManifest,
+  formatPlan,
+} from './format.js';
 import { EXIT, type CliIO } from './io.js';
 import { VERSION } from './version.js';
 
@@ -59,6 +74,18 @@ interface PlanCliOptions {
   discoverDepth?: number;
   /** Path from --config, false from --no-config, undefined to use <project>/demopilot.config.json. */
   config?: string | false;
+  out: string;
+  json?: boolean;
+  write: boolean;
+}
+
+interface FeaturesCliOptions {
+  provider: AiProviderId;
+  model: string;
+  baseUrl?: string;
+  timeout?: number;
+  package?: string;
+  yes?: boolean;
   out: string;
   json?: boolean;
   write: boolean;
@@ -235,7 +262,7 @@ export async function runCli(
     .configureOutput({ writeOut: (s) => io.out(s), writeErr: (s) => io.err(s) })
     .addHelpText(
       'after',
-      '\nImplemented: init, analyze, plan, capture, status, doctor.\nPlanned (not implemented yet): generate. See ROADMAP.md.',
+      '\nImplemented: init, analyze, plan, capture, features, status, doctor.\nPlanned (not implemented yet): generate. See ROADMAP.md.',
     );
 
   program
@@ -321,6 +348,66 @@ export async function runCli(
       } finally {
         process.removeListener('SIGINT', onSignal);
         process.removeListener('SIGTERM', onSignal);
+      }
+    });
+
+  program
+    .command('features')
+    .description(
+      'identify demo-worthy features with an AI model (sends the analysis and README after your approval)',
+    )
+    .argument('<dir>', 'project directory')
+    .addOption(
+      new Option('--provider <id>', 'model provider')
+        .choices(AiProviderIdSchema.options)
+        .makeOptionMandatory(),
+    )
+    .requiredOption('--model <name>', "model name, e.g. the provider's current model id")
+    .option('--base-url <url>', 'API base URL (proxy, OpenAI-compatible server, remote Ollama)')
+    .option('--timeout <seconds>', 'request timeout (default: 120)', parseSeconds)
+    .option(PACKAGE_FLAG, PACKAGE_HELP)
+    .option('-y, --yes', 'send without prompting (what is sent is still printed)')
+    .option('--out <dir>', 'output directory', DEFAULT_OUT)
+    .option('--json', 'print the feature report JSON')
+    .option('--no-write', 'do not write features.json')
+    .action(async (dir: string, o: FeaturesCliOptions) => {
+      const root = cwdPath(dir);
+      const analysis = await analyzeProject(root, analyzeOptions(o));
+      const provider = createModelProvider({
+        provider: o.provider,
+        model: o.model,
+        env: io.env,
+        ...(o.baseUrl !== undefined ? { baseUrl: o.baseUrl } : {}),
+        ...(o.timeout !== undefined ? { timeoutMs: o.timeout * 1000 } : {}),
+      });
+      const inputs = await collectFeatureInputs(root, analysis);
+      io.err(formatFeatureInputs(provider, inputs) + '\n');
+      let approved = false;
+      if (o.yes) {
+        io.err('Approved with --yes.');
+        approved = true;
+      } else if (!io.interactive) {
+        io.err('Approval required, but no interactive terminal is available. Re-run with --yes.');
+      } else {
+        approved = await io.confirm(`Send this to ${provider.id}?`);
+      }
+      if (!approved) {
+        io.err('Nothing was sent.');
+        exitCode = EXIT.rejected;
+        return;
+      }
+      const report = await identifyFeatures({
+        projectRoot: root,
+        displayRoot: analysis.project.root,
+        inputs,
+        provider,
+        toolVersion: VERSION,
+      });
+      io.out(o.json ? JSON.stringify(report, null, 2) : formatFeatures(report));
+      if (o.write) {
+        const path = join(cwdPath(o.out), 'features.json');
+        await writeJsonAtomic(path, report);
+        io.err(`Wrote ${displayPath(path)}`);
       }
     });
 

@@ -17,6 +17,7 @@
   "dependencies": {
     "@demopilot/contracts": "workspace:*",
     "@demopilot/logger": "workspace:*",
-    "@demopilot/project-analyzer": "workspace:*"
+    "@demopilot/project-analyzer": "workspace:*",
+    "zod": "4.6.7"
   }
 }
