@@ -103,6 +103,8 @@ interface ComposeCliOptions {
   transitions: Transition;
   webgl: boolean;
   narration: boolean;
+  music: string;
+  transitionSounds?: boolean;
   voiceEngine: 'auto' | VoiceEngineId;
   voice?: string;
   out: string;
@@ -477,6 +479,12 @@ export async function runCli(
     )
     .option('--voice <name>', 'voice for the engine (Kokoro default: af_heart)')
     .option(
+      '--music <music>',
+      'music bed ducked under the voice: none, generated (a synthesised pad), or a path to your own track',
+      'none',
+    )
+    .option('--transition-sounds', 'a soft whoosh on every transition')
+    .option(
       '--no-webgl',
       'render shader transitions with the FFmpeg xfade fallback instead of WebGL',
     )
@@ -494,6 +502,7 @@ export async function runCli(
           `FFmpeg is required for compose (${status.missing.join(', ')}). Install it (e.g. brew install ffmpeg, apt-get install ffmpeg) and check with: demopilot doctor`,
         );
       }
+      const music = await musicOption(o.music, cwdPath);
       const { composeRun, readFeatureReport, readStoryboard } = await import('@demopilot/video');
       const outRoot = cwdPath(o.out);
       let runDir: string;
@@ -535,6 +544,8 @@ export async function runCli(
         transition: o.transitions,
         webgl: o.webgl,
         narration: o.narration,
+        music,
+        transitionSounds: o.transitionSounds === true,
         voiceEngine: o.voiceEngine,
         ...(o.voice !== undefined ? { voice: o.voice } : {}),
         formats: o.format === 'both' ? ['landscape', 'vertical'] : [o.format],
@@ -655,6 +666,22 @@ async function approve(plan: ExecutionPlan, o: CaptureCliOptions, io: CliIO): Pr
     return false;
   }
   return io.confirm('Run this plan?');
+}
+
+/** --music: none, generated, or an existing audio file (the user's own, licence included). */
+async function musicOption(
+  value: string,
+  cwdPath: (p: string) => string,
+): Promise<'none' | 'generated' | { file: string }> {
+  if (value === 'none' || value === 'generated') return value;
+  const file = cwdPath(value);
+  if (!(await stat(file).catch(() => undefined))?.isFile()) {
+    throw new DemoPilotError(
+      'COMPOSE_INVALID',
+      `--music must be none, generated, or an audio file; ${value} is not a file.`,
+    );
+  }
+  return { file };
 }
 
 async function doctor(io: CliIO, deps: CliDeps): Promise<number> {

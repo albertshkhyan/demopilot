@@ -30,6 +30,14 @@ import {
   fitNarration,
   mixArgs,
 } from './narration.js';
+import {
+  finalMixArgs,
+  generatedMusicArgs,
+  toSrt,
+  toVtt,
+  transitionMidpointsMs,
+  whooshArgs,
+} from './soundtrack.js';
 import { coverSize, formatSpec } from './layout.js';
 import { OverlayRenderer, captionHtml, cardHtml, escapeHtml, frameHtml } from './overlays.js';
 import {
@@ -374,6 +382,8 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
         const result = await composeRun({
           runDir,
           formats: ['vertical'],
+          music: 'generated',
+          transitionSounds: true,
           toolVersion: 'test',
           log: silentLogger,
         });
@@ -410,8 +420,20 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
             .map((s) => s.status),
         ).toEqual(['succeeded', 'succeeded']);
         expect(manifest.artifacts.map((a) => a.kind)).toEqual(
-          expect.arrayContaining(['narration-audio', 'narration-script']),
+          expect.arrayContaining([
+            'narration-audio',
+            'narration-script',
+            'soundtrack',
+            'subtitles',
+          ]),
         );
+        expect(script).toMatchObject({
+          music: 'generated',
+          transitionSounds: result.storyboard.beats.filter((b) => b.transitionIn !== 'cut').length,
+        });
+        const srt = await readFile(join(runDir, 'video', 'demo.srt'), 'utf8');
+        expect(srt.match(/ --> /g)).toHaveLength(script.lines.length);
+        expect(await readFile(join(runDir, 'video', 'demo.vtt'), 'utf8')).toMatch(/^WEBVTT\n/);
       },
       300_000,
     );
@@ -635,5 +657,53 @@ describe('narration timing', () => {
         env: { PATH: '/nonexistent', DEMOPILOT_KOKORO_DIR: '/nonexistent' },
       }),
     ).toBeUndefined();
+  });
+});
+
+describe('soundtrack', () => {
+  const lines = [
+    { startMs: 150, durationMs: 1850, text: 'Science quizzes <b>with</b> --> real answers.' },
+    { startMs: 62_005, durationMs: 1000, text: 'Next: Leaderboard.' },
+    { startMs: 70_000, durationMs: 500, text: '   ' },
+  ];
+
+  it('writes SRT and VTT cues without markup', () => {
+    expect(toSrt(lines)).toBe(
+      '1\n00:00:00,150 --> 00:00:02,000\nScience quizzes bwith/b → real answers.\n\n' +
+        '2\n00:01:02,005 --> 00:01:03,005\nNext: Leaderboard.\n',
+    );
+    expect(toVtt(lines).split('\n').slice(0, 4)).toEqual([
+      'WEBVTT',
+      '',
+      '00:00:00.150 --> 00:00:02.000',
+      'Science quizzes bwith/b → real answers.',
+    ]);
+  });
+
+  it('puts a whoosh at the middle of every transition', () => {
+    const beats = [
+      card('hook', 3000),
+      card('a', 3000, 'zoom-warp'),
+      card('b', 3000),
+      card('c', 3000, 'fade'),
+    ];
+    expect(transitionMidpointsMs(beats)).toEqual([2600 + 200, 8600 - 400 + 200]);
+    const args = whooshArgs([2800], 9000, 's.wav');
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('adelay=2500:all=1[w0]');
+  });
+
+  it('ducks the music under the voice and mixes whatever stems exist', () => {
+    const graph = (a: string[]) => a[a.indexOf('-filter_complex') + 1] ?? '';
+    const all = graph(
+      finalMixArgs({ voice: 'v.wav', music: 'm.wav', sfx: 's.wav' }, 9000, 'o.wav'),
+    );
+    expect(all).toContain('[1:a][key]sidechaincompress=');
+    expect(all).toContain('[v][m][2:a]amix=inputs=3:normalize=0');
+    const musicOnly = graph(finalMixArgs({ music: 'm.wav' }, 9000, 'o.wav'));
+    expect(musicOnly).not.toContain('sidechaincompress');
+    expect(musicOnly).toContain('[m]amix=inputs=1');
+    const voiceOnly = graph(finalMixArgs({ voice: 'v.wav' }, 9000, 'o.wav'));
+    expect(voiceOnly).toContain('[key]anullsink');
+    expect(generatedMusicArgs(9000, 'm.wav').filter((a) => a.startsWith('sine='))).toHaveLength(8);
   });
 });

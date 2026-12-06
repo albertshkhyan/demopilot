@@ -19,7 +19,9 @@ import { transitionSeconds } from './compose.js';
 /** Loudness targets for YouTube / Instagram-style delivery. */
 export const LOUDNESS = {
   integratedLufs: -14,
-  truePeakDb: -1.5,
+  /** Ceiling for the mix. AAC encoding adds ~0.5–1 dB of inter-sample overshoot. */
+  truePeakDb: -2,
+  /** What the delivered file must meet. */
   maxTruePeakDb: -1,
   toleranceLu: 1.5,
 };
@@ -383,15 +385,16 @@ export function mixArgs(
   ];
 }
 
-/** Two-pass EBU R128 normalisation to -14 LUFS, true peak -1.5 dBTP. */
+/** Two-pass EBU R128 normalisation (default -14 LUFS), true peak ≤ -2 dBTP before encoding. */
 export async function normalizeLoudness(
   input: string,
   output: string,
   signal?: AbortSignal,
+  target: number = LOUDNESS.integratedLufs,
 ): Promise<{ integratedLufs: number; truePeakDb: number }> {
   const m = await measureLoudness(input, signal);
   const filter =
-    `loudnorm=I=${LOUDNESS.integratedLufs}:TP=${LOUDNESS.truePeakDb}:LRA=11` +
+    `loudnorm=I=${target}:TP=${LOUDNESS.truePeakDb}:LRA=11` +
     `:measured_I=${m.integrated}:measured_TP=${m.truePeak}:measured_LRA=${m.lra}` +
     `:measured_thresh=${m.threshold}:offset=${m.offset}:linear=true,aresample=48000`;
   await runProcess(
@@ -402,10 +405,10 @@ export async function normalizeLoudness(
   let after = await measureLoudness(output, signal);
   // Speech with long pauses can stop short of the target in linear mode: correct the gain
   // once, with a limiter below the true-peak ceiling.
-  const delta = LOUDNESS.integratedLufs - after.integrated;
+  const delta = target - after.integrated;
   if (Math.abs(delta) > 0.5) {
     const corrected = `${output}.gain.wav`;
-    const limit = (10 ** ((LOUDNESS.truePeakDb - 0.5) / 20)).toFixed(4);
+    const limit = (10 ** ((LOUDNESS.truePeakDb - 1) / 20)).toFixed(4);
     await runProcess(
       'ffmpeg',
       [

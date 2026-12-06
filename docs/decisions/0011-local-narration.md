@@ -34,7 +34,7 @@ Composed videos were silent. A demo video needs a voice, and the roadmap require
 
   The fitted storyboard is written back, so the video and `narration.json` agree.
 
-- **Loudness.** Lines are mixed onto silence and normalised with two-pass EBU R128 (`loudnorm`) to −14 LUFS with a −1.5 dBTP ceiling. The track is muxed as AAC 192 kbps without re-encoding the picture. QA measures the final file: within ±1.5 LU of −14 LUFS, true peak ≤ −1 dBTP.
+- **Loudness.** Lines are mixed onto silence and normalised with two-pass EBU R128 (`loudnorm`) to −14 LUFS (ceiling lowered to −2 dBTP in amendment 1). The track is muxed as AAC 192 kbps without re-encoding the picture. QA measures the final file: within ±1.5 LU of −14 LUFS, true peak ≤ −1 dBTP.
 - **Stages.** `script` and `voice-over` are implemented as `compose` stages. Artifacts: `narration.json` (`NarrationScriptSchema`) and `audio/narration.wav`.
 
 ## Consequences
@@ -42,4 +42,15 @@ Composed videos were silent. A demo video needs a voice, and the roadmap require
 - With Kokoro set up, videos are narrated by default. `--no-narration` turns this off.
 - DemoPilot cannot judge how a voice sounds. The CLI says so and asks the user to listen before publishing.
 - CI installs `espeak-ng` and requires the narration tests to run (`DEMOPILOT_REQUIRE_VOICE=1`). Kokoro is not installed in CI because the model is a ~300 MB download.
-- Still planned: subtitles (`.srt`), music and ducking, transition sounds, and cloud voices (which would need consent before sending text, as `features` does).
+- Still planned: AI-written scripts and cloud voices. Both would need consent before sending text, as `features` does.
+
+## Amendment 1 (2026-12-07): script templates, subtitles, music, transition sounds
+
+- **Lines guide the viewer.** Lines are signposted by purpose ("Next:", "Then:", "Watch:", "And finally:"). A feature with a short user value speaks it. A line that repeats the previous one becomes "Here's <name>." once, instead of leaving a silent gap.
+- **Subtitles.** `.srt` and `.vtt` are written from the placed lines. Cue text has angle brackets removed and `-->` replaced, so project text cannot inject markup or break cues.
+- **Music.**
+  - `--music generated` synthesises a two-chord pad with FFmpeg (sines, low-pass, tremolo, echo), so there are no samples and no licence.
+  - `--music <file>` uses the user's own track, looped or cut to length with fades. Its licence is the user's responsibility.
+  - The bed is levelled to −32 LUFS against a −16 LUFS voice stem and ducked with `sidechaincompress`.
+- **Transition sounds.** `--transition-sounds` adds a synthesised pink-noise whoosh peaking at each transition's midpoint, following the studio rule that every transition gets a sound. It is opt-in because DemoPilot cannot listen to the result.
+- **Ceiling.** The final mix ceiling is −2 dBTP (limiter at −3 dBFS on gain correction): AAC encoding measured +0.6 dB of overshoot. The QA requirement on the delivered file stays at ≤ −1 dBTP.

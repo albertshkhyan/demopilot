@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows [Kee
   - The mix is normalised to −14 LUFS and muxed as AAC.
   - New `script` and `voice-over` stages, and new artifacts `narration.json` and `audio/narration.wav`.
   - QA checks the loudness of the final video.
+- Richer narration lines: pages are signposted ("Next: …", "Then: …"), flows announced ("Watch: …"), the payoff flagged ("And finally: …"). Features with a short user value speak it. A line that repeats the previous one becomes "Here's <name>." instead of silence.
+- Subtitles: `video/demo.srt` and `video/demo.vtt` from the spoken lines (markup and cue arrows neutralised).
+- `--music generated|<file>`: a music bed ducked under the voice with sidechain compression. `generated` is a pad synthesised by FFmpeg, with no samples and no licence to track.
+- `--transition-sounds`: a synthesised whoosh peaking at each transition's midpoint.
+- The final mix is written to `audio/soundtrack.wav`. The voice stem stays in `audio/narration.wav`. The mix ceiling is −2 dBTP, so the AAC file meets ≤ −1 dBTP.
+- QA failures name the failing checks.
 - `compose` options: `--voice-engine`, `--voice` and `--no-narration`. `doctor` reports speech engines. Without an engine the video stays silent and the output says why.
 
 - Shader transitions for `compose`: `--transitions noise-dissolve|zoom-warp|lens`.

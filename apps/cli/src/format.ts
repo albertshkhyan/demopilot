@@ -243,7 +243,7 @@ export function formatCompose(r: ComposeRunResult, runDir: string): string {
     '',
     `Automated checks ${r.qa.passed ? 'passed' : 'FAILED'}.`,
     r.narration
-      ? `Narrated with ${r.narration.engine.id} (${r.narration.engine.voice}), ${r.narration.lines.length} lines, ${r.narration.loudness.integratedLufs.toFixed(1)} LUFS. Listen before publishing: DemoPilot cannot judge how the voice sounds.`
+      ? `Narrated with ${r.narration.engine.id} (${r.narration.engine.voice}), ${r.narration.lines.length} lines${r.narration.music !== 'none' ? `, ${r.narration.music} music` : ''}${r.narration.transitionSounds ? `, ${r.narration.transitionSounds} transition sound(s)` : ''}, ${r.narration.loudness.integratedLufs.toFixed(1)} LUFS. Subtitles: ${r.narration.subtitles.join(', ')}. Listen before publishing: DemoPilot cannot judge how it sounds.`
       : `Silent video. ${r.silentReason ?? ''}`.trim(),
     'Edit storyboard.json and re-run with --storyboard to change captions, order, timing or transitions.',
   );

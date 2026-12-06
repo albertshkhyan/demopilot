@@ -69,6 +69,7 @@ export {
   reviewStoryboard,
   siteNameFrom,
   hookLine,
+  narrationFor,
   spoken,
   type StoryboardInput,
 } from './storyboard.js';

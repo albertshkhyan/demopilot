@@ -389,6 +389,8 @@ export const ArtifactKindSchema = z.enum([
   'qa-report',
   'narration-script',
   'narration-audio',
+  'soundtrack',
+  'subtitles',
 ]);
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 
@@ -588,10 +590,15 @@ export const NarrationScriptSchema = z.object({
       tempo: z.number().min(1).max(1.5),
     }),
   ),
-  /** Loudness of the mixed narration track. */
+  /** Loudness of the final soundtrack. */
   loudness: z.object({ integratedLufs: z.number(), truePeakDb: z.number() }),
-  /** Path of the narration track, relative to the run directory. */
+  /** The voice-only stem (normalised), relative to the run directory. */
   audio: RelativePathSchema,
+  /** The final mix muxed under the video: voice, ducked music, transition sounds. */
+  soundtrack: RelativePathSchema,
+  music: z.enum(['none', 'generated', 'file']),
+  transitionSounds: z.number().int().nonnegative(),
+  subtitles: z.array(RelativePathSchema),
 });
 export type NarrationScript = z.infer<typeof NarrationScriptSchema>;
 
