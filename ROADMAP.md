@@ -9,7 +9,8 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Security model and threat model documented
 - ✅ CI (lint, format, type-check, build, tests incl. real browser e2e, secret scan)
 - ✅ ADRs, contribution guides, AGENTS.md / CLAUDE.md
-- 🗓 Enable branch protection and private vulnerability reporting settings on GitHub (repository settings)
+- ✅ Public repository, topics, private vulnerability reporting enabled
+- 🗓 Branch protection / required CI checks on `main`
 
 ## Phase 1 — Project Intelligence 🚧
 
