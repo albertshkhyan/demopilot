@@ -9,6 +9,7 @@ import {
   type Storyboard,
   type StoryboardIssue,
   type TimelineSegment,
+  type Transition,
 } from '@demopilot/contracts';
 
 /*
@@ -17,7 +18,8 @@ import {
  * - frame 0 states the hook; the promise is clear within ~2 s
  * - every beat has a purpose (HOOK, SETUP, REHOOK, REVEAL, PAYOFF, LOOP) or it is cut
  * - a new question or twist roughly every 5–8 s, a visual change every 2–3 s
- * - hard cuts by default; transitions are earned on reveals, at most three per video
+ * - hard cuts by default; transitions are earned on reveals, at most three per video,
+ *   in one style per video
  * - the payoff lands in the last third, never in the final half-second
  * - the last beat loops back to the first
  */
@@ -104,6 +106,8 @@ export interface StoryboardInput {
   readonly timeline: CaptureTimeline;
   readonly analysis?: ProjectAnalysis;
   readonly features?: FeatureReport;
+  /** Style of the earned transitions (reveals, payoff, end card). Default: fade. */
+  readonly transition?: Transition;
   readonly toolVersion: string;
   readonly now?: () => Date;
 }
@@ -129,6 +133,7 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
   const lastFlow = segments.map((s) => s.kind).lastIndexOf('flow');
   const payoffIndex = lastFlow >= 0 ? lastFlow : segments.length - 1;
   let transitions = 0;
+  const style: Transition = input.transition ?? 'fade';
 
   const beats: Beat[] = [
     {
@@ -157,7 +162,7 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
       id: `${segment.kind}-${i + 1}`,
       purpose,
       caption: captionFor(segment, input.features, site),
-      transitionIn: earned ? ('fade' as const) : ('cut' as const),
+      transitionIn: earned ? style : ('cut' as const),
     };
     const length = segment.endMs - segment.startMs;
     if (input.timeline.video && length >= EDITORIAL.minClipMs) {
@@ -197,7 +202,7 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
     durationMs: EDITORIAL.endCardMs,
     caption: '',
     visual: { type: 'card', title: clip(name, 80), subtitle: promise },
-    transitionIn: transitions < EDITORIAL.maxTransitions ? 'fade' : 'cut',
+    transitionIn: transitions < EDITORIAL.maxTransitions ? style : 'cut',
   });
 
   return StoryboardSchema.parse({
@@ -317,6 +322,13 @@ export function reviewStoryboard(board: Storyboard): StoryboardIssue[] {
     }
     t += beat.durationMs;
   }
+  const styles = new Set(board.beats.map((b) => b.transitionIn).filter((x) => x !== 'cut'));
+  if (styles.size > 1)
+    add(
+      'warning',
+      'transition-style',
+      `${styles.size} transition styles (${[...styles].join(', ')}); keep one style per video so it reads as a signature.`,
+    );
   if (transitions > EDITORIAL.maxTransitions)
     add(
       'warning',

@@ -182,4 +182,20 @@ describe('reviewStoryboard', () => {
     expect(rules).toContain('rehook-gap');
     expect(rules).toContain('max-transitions');
   });
+
+  it('uses the requested transition style, and warns when styles are mixed', () => {
+    const tl = timeline('recordings/session.webm', [
+      seg('route', '/', 500, 3500, 'Shop'),
+      seg('flow', 'add-to-cart', 4000, 9000),
+      seg('flow', 'checkout', 9500, 15_000),
+    ]);
+    const board = buildStoryboard({ ...input(tl), transition: 'zoom-warp' });
+    expect(new Set(board.beats.map((b) => b.transitionIn))).toEqual(new Set(['cut', 'zoom-warp']));
+    expect(reviewStoryboard(board)).toEqual([]);
+    const mixed: Storyboard = {
+      ...board,
+      beats: board.beats.map((b) => (b.purpose === 'LOOP' ? { ...b, transitionIn: 'lens' } : b)),
+    };
+    expect(reviewStoryboard(mixed).map((i) => i.rule)).toEqual(['transition-style']);
+  });
 });

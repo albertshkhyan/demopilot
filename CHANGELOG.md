@@ -4,7 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Shader transitions for `compose`: `--transitions noise-dissolve|zoom-warp|lens`.
+  - These are Curio Thread Studio's original GLSL shaders, rendered in headless Chromium with WebGL (SwiftShader, no GPU needed) over the moving frames of both shots.
+  - Without WebGL, or with `--no-webgl`, they fall back to FFmpeg `xfade` (`dissolve`, `zoomin`, `circleopen`) with identical timing.
+  - `qa-report.json` gains a `transitions` check naming the path used. See ADR-0010, amendment 1.
+- Storyboard review warns when a video mixes transition styles.
+
 ### Changed
+
+- Captions are hidden while a transition plays.
+- Transition overlaps are rounded to whole frames.
 
 - The container sandbox now uses the full `node:22-bookworm` image (pinned by digest) instead of `-slim`. Real projects need system CA certificates and build tools: an Astro + Cloudflare `workerd` app failed in the slim image with "No CA certificates were loaded". Hardening is unchanged. See ADR-0008, amendment 1.
 - Storyboards take the video title from a site name shared across page titles (e.g. "Leaderboard · Acme" → "Acme"). They use the home page's tagline as the promise and drop the site name from captions.

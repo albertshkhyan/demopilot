@@ -233,6 +233,12 @@ export function formatCompose(r: ComposeRunResult, runDir: string): string {
     );
     out.push(`  ${''.padEnd(10)} ${v.contactSheet} (check it before publishing)`);
   }
+  const tr = r.videos.find((v) => v.transitions.path !== 'none')?.transitions;
+  if (tr)
+    out.push(
+      '',
+      `Transitions: ${r.videos.map((v) => `${v.format}: ${v.transitions.detail}`).join(' ')}`,
+    );
   out.push(
     '',
     `Automated checks ${r.qa.passed ? 'passed' : 'FAILED'}. Silent video: narration is not implemented yet.`,

@@ -360,6 +360,9 @@ describe('demopilot CLI', () => {
     const none = testIO(cwd);
     expect(await runCli(['compose'], none, withFfmpeg)).toBe(1);
     expect(none.stderr).toContain('No runs found. Run demopilot capture first.');
+    const bad = testIO(cwd);
+    expect(await runCli(['compose', '--transitions', 'wobble'], bad, withFfmpeg)).toBe(2);
+    expect(bad.stderr).toMatch(/Allowed choices are .*noise-dissolve, zoom-warp, lens/);
   });
 
   it('--help and --version succeed', async () => {

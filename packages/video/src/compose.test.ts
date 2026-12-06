@@ -16,12 +16,21 @@ import {
   expectedDurationMs,
   joinArgs,
   resolveInRun,
+  transitionFrames,
   transitionSeconds,
 } from './compose.js';
 import { composeRun, readStoryboard } from './compose-run.js';
 import { getFfmpegStatus, probe, runTool } from './ffmpeg.js';
 import { coverSize, formatSpec } from './layout.js';
 import { OverlayRenderer, captionHtml, cardHtml, escapeHtml, frameHtml } from './overlays.js';
+import {
+  SHADERS,
+  ShaderRenderer,
+  XFADE_FALLBACK,
+  ease,
+  isShaderTransition,
+  progressAt,
+} from './shaders.js';
 
 const card = (id: string, ms: number, transitionIn: Beat['transitionIn'] = 'cut'): Beat => ({
   id,
@@ -85,6 +94,63 @@ describe('filter graphs', () => {
     expect(graph).toContain('[j1][s2]xfade=transition=zoomin:duration=0.300:offset=4.300[j2]');
     expect(graph).toContain('[j2][s3]concat=n=2:v=1:a=0,settb=1/30[j3]');
     expect(args.at(-1)).toBe('out.mp4');
+  });
+
+  it('rounds overlaps to whole frames', () => {
+    const beats = [card('hook', 2000), card('a', 500, 'fade'), card('b', 2000, 'lens')];
+    expect(transitionSeconds(beats, 1)).toBeCloseTo(7 / 30, 10); // 0.25 s → 7 frames
+    expect(transitionFrames(beats, 1)).toBe(7);
+    expect(transitionFrames(beats, 2)).toBe(7);
+  });
+
+  it('splices shader clips in place of the overlap and falls back to xfade without one', () => {
+    const beats = [card('hook', 2000), card('a', 3000, 'zoom-warp'), card('b', 2000, 'lens')];
+    const withClip = joinArgs(
+      beats,
+      ['0.mp4', '1.mp4', '2.mp4'],
+      'o.mp4',
+      new Map([[1, 't1.mp4']]),
+    );
+    const graph = withClip[withClip.indexOf('-filter_complex') + 1] ?? '';
+    expect(withClip.filter((a) => a.endsWith('.mp4')).slice(0, 4)).toEqual([
+      '0.mp4',
+      '1.mp4',
+      '2.mp4',
+      't1.mp4',
+    ]);
+    expect(graph).toContain('[3:v]setpts=PTS-STARTPTS,fps=30');
+    expect(graph).toContain('[s0]trim=end=1.600,setpts=PTS-STARTPTS[a1]');
+    expect(graph).toContain('[s1]trim=start=0.400,setpts=PTS-STARTPTS[b1]');
+    expect(graph).toContain('[a1][t1][b1]concat=n=3:v=1:a=0,settb=1/30[j1]');
+    // No clip for beat 2: the lens look falls back to xfade circleopen at the same offset.
+    expect(graph).toContain('[j1][s2]xfade=transition=circleopen:duration=0.400:offset=4.200[j2]');
+    expect(expectedDurationMs(beats)).toBe(7000 - 800);
+  });
+
+  it('keeps captions out of transitions', () => {
+    const beat: Beat = { ...card('x', 3000), purpose: 'REVEAL' };
+    const args = beatArgs({
+      beat,
+      spec: formatSpec('landscape'),
+      viewport: { width: 1280, height: 720 },
+      card: 'c.png',
+      caption: 'cap.png',
+      captionWindow: { from: 0.4, to: 2.6 },
+      output: 'o.mp4',
+    });
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain(
+      "overlay=0:0:shortest=1:enable='between(t,0.400,2.600)'[vc]",
+    );
+    const full = beatArgs({
+      beat,
+      spec: formatSpec('landscape'),
+      viewport: { width: 1280, height: 720 },
+      card: 'c.png',
+      caption: 'cap.png',
+      captionWindow: { from: 0, to: 3 },
+      output: 'o.mp4',
+    });
+    expect(full[full.indexOf('-filter_complex') + 1]).not.toContain('enable=');
   });
 
   it('pans only when the content overflows its box', () => {
@@ -260,6 +326,28 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
       await expect(stat(join(runDir, 'video', '.work-landscape'))).rejects.toThrow();
     }, 180_000);
 
+    it('renders shader transitions with WebGL, or falls back to xfade with the same timing', async () => {
+      for (const webgl of [true, false]) {
+        const result = await composeRun({
+          runDir,
+          formats: ['landscape'],
+          transition: 'zoom-warp',
+          webgl,
+          toolVersion: 'test',
+          log: silentLogger,
+        });
+        const video = result.videos[0];
+        expect(video?.transitions).toMatchObject({ shader: 2, path: webgl ? 'webgl' : 'xfade' });
+        expect(result.qa.videos[0]?.checks.find((c) => c.name === 'transitions')?.detail).toMatch(
+          webgl ? /WebGL/ : /fallback \(zoom-warp → xfade zoomin\)/,
+        );
+        const info = await probe(join(runDir, 'video', 'demo-landscape.mp4'));
+        expect(
+          Math.abs(info.durationMs - expectedDurationMs(result.storyboard.beats)),
+        ).toBeLessThan(250);
+      }
+    }, 180_000);
+
     it('uses an edited storyboard, and refuses one that breaks the rules or leaves the run', async () => {
       const board = await readStoryboard(join(runDir, 'storyboard.json'));
       const edited = {
@@ -300,5 +388,92 @@ describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
         code: 'COMPOSE_INVALID',
       });
     }, 180_000);
+  },
+);
+
+describe('shaders', () => {
+  it('has a source and an xfade fallback for every shader transition', () => {
+    for (const name of Object.keys(SHADERS) as (keyof typeof SHADERS)[]) {
+      expect(isShaderTransition(name)).toBe(true);
+      expect(SHADERS[name]).toContain('gl_FragColor');
+      expect(isShaderTransition(XFADE_FALLBACK[name])).toBe(false);
+    }
+    expect(isShaderTransition('fade')).toBe(false);
+  });
+
+  it('eases in and out and keeps progress strictly inside 0..1', () => {
+    expect([ease(0), ease(0.5), ease(1)]).toEqual([0, 0.5, 1]);
+    expect(ease(0.25)).toBeLessThan(0.25);
+    const p = Array.from({ length: 12 }, (_v, i) => progressAt(i, 12));
+    expect(p[0]).toBeGreaterThan(0);
+    expect(p.at(-1)).toBeLessThan(1);
+    expect(p).toEqual([...p].sort((a, b) => a - b));
+  });
+});
+
+describe.skipIf(!ffmpeg.available || !OverlayRenderer.available())(
+  'ShaderRenderer (requires FFmpeg and Chromium)',
+  () => {
+    it('renders frames with WebGL that move from the outgoing to the incoming shot', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'demopilot-shader-'));
+      const renderer = new ShaderRenderer();
+      try {
+        expect(await renderer.available()).toBe(true);
+        const solid = async (color: string, name: string) => {
+          const path = join(dir, name);
+          await runTool('ffmpeg', [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            `color=c=${color}:s=320x180`,
+            '-frames:v',
+            '1',
+            '-y',
+            path,
+          ]);
+          return path;
+        };
+        const from = await solid('red', 'from.png');
+        const to = await solid('blue', 'to.png');
+        // Luma of a corner pixel: red ≈ 76, blue ≈ 29.
+        const luma = async (path: string) =>
+          (
+            await runTool('ffmpeg', [
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-i',
+              path,
+              '-vf',
+              'crop=1:1:2:2,format=gray',
+              '-f',
+              'rawvideo',
+              '-',
+            ])
+          ).charCodeAt(0);
+        for (const transition of ['noise-dissolve', 'zoom-warp', 'lens'] as const) {
+          const out = (p: number) => join(dir, `${transition}-${p}.png`);
+          for (const progress of [0.02, 0.98]) {
+            await renderer.renderFrame({
+              transition,
+              from,
+              to,
+              progress,
+              width: 320,
+              height: 180,
+              output: out(progress),
+            });
+          }
+          expect(Math.abs((await luma(out(0.02))) - 76)).toBeLessThan(12);
+          expect(Math.abs((await luma(out(0.98))) - 29)).toBeLessThan(12);
+        }
+      } finally {
+        await renderer.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    }, 120_000);
   },
 );

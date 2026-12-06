@@ -52,7 +52,8 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ `demopilot compose`: storyboard → FFmpeg composition → automated QA ([ADR-0010](docs/decisions/0010-composition-pipeline.md), [docs/composition.md](docs/composition.md)). Editorial rules contributed by Curio Thread Studio
 - ✅ Captions and title/end cards (drawn by Chromium), branded frame, push-in on stills, eased pan for vertical, `xfade` transitions on reveals only
 - ✅ Exports: 16:9 and 9:16 with the short-form safe zone; contact sheets and `qa-report.json`
-- 🗓 Shader transitions (Curio Thread Studio GLSL originals via headless WebGL, `xfade` fallback)
+- ✅ Shader transitions: `--transitions noise-dissolve|zoom-warp|lens`, Curio Thread Studio GLSL originals rendered with headless WebGL (SwiftShader), `xfade` fallback, captions kept out of transitions (ADR-0010 amendment 1)
+- 🗓 Transition sounds (whoosh on the midpoint), once audio exists
 - 🗓 Zoom-to-click, cursor highlights, device frames; 1:1 export; thumbnail; social post copy
 - 🗓 Remotion as an optional adapter, subject to its licence (ADR-0005)
 
