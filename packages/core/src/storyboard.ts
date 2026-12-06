@@ -36,6 +36,8 @@ export const EDITORIAL = {
   maxTransitions: 3,
   /** Longest promise that is spoken on the hook (~3 s at a natural pace). */
   maxHookWords: 10,
+  /** Longest feature value spoken over its beat. */
+  maxFeatureLineWords: 16,
   maxBeatGapMs: 8000,
   minTotalMs: 10_000,
   maxTotalMs: 90_000,
@@ -117,8 +119,49 @@ export function spoken(text: string): string {
  * on the card and only the name is spoken.
  */
 export function hookLine(name: string, promise: string): string {
-  const words = promise.trim().split(/\s+/).filter(Boolean).length;
-  return clip(spoken(words > 0 && words <= EDITORIAL.maxHookWords ? promise : name), 300);
+  const n = words(promise);
+  return clip(spoken(n > 0 && n <= EDITORIAL.maxHookWords ? promise : name), 300);
+}
+
+const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length;
+const same = (a: string, b: string): boolean =>
+  a
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim() ===
+  b
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/**
+ * The spoken line for a page or flow beat. It is deterministic and short, and it guides the viewer:
+ * - a feature with a short user value says what it is for;
+ * - the first page speaks its tagline;
+ * - later pages are signposted ("Next: …", "Then: …");
+ * - flows are announced ("Watch: …") and the payoff is flagged ("And finally: …").
+ */
+export function narrationFor(options: {
+  readonly purpose: BeatPurpose;
+  readonly caption: string;
+  readonly feature?: { readonly name: string; readonly userValue: string };
+  /** How many REHOOK beats came before this one. */
+  readonly rehook: number;
+}): string {
+  const { purpose, caption, feature } = options;
+  if (feature && feature.userValue && words(feature.userValue) <= EDITORIAL.maxFeatureLineWords) {
+    return clip(spoken(`${feature.name}: ${feature.userValue}`), 300);
+  }
+  if (!caption) return '';
+  const lead =
+    purpose === 'REHOOK'
+      ? (['Next:', 'Then:'] as const)[options.rehook % 2]
+      : purpose === 'REVEAL'
+        ? 'Watch:'
+        : purpose === 'PAYOFF'
+          ? 'And finally:'
+          : '';
+  return clip(spoken(lead ? `${lead} ${caption}` : caption), 300);
 }
 
 export interface StoryboardInput {
@@ -153,6 +196,7 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
   const lastFlow = segments.map((s) => s.kind).lastIndexOf('flow');
   const payoffIndex = lastFlow >= 0 ? lastFlow : segments.length - 1;
   let transitions = 0;
+  let rehooks = 0;
   const style: Transition = input.transition ?? 'fade';
 
   const beats: Beat[] = [
@@ -180,13 +224,20 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
       (purpose === 'REVEAL' || purpose === 'PAYOFF') && transitions < EDITORIAL.maxTransitions - 1;
     if (earned) transitions++;
     const caption = captionFor(segment, input.features, site);
+    const feature = featureFor(segment, input.features);
     const base = {
       id: `${segment.kind}-${i + 1}`,
       purpose,
       caption,
       transitionIn: earned ? style : ('cut' as const),
-      narration: spoken(caption),
+      narration: narrationFor({
+        purpose,
+        caption,
+        rehook: rehooks,
+        ...(feature ? { feature: { name: feature.name, userValue: feature.userValue } } : {}),
+      }),
     };
+    if (purpose === 'REHOOK') rehooks++;
     const length = segment.endMs - segment.startMs;
     if (input.timeline.video && length >= EDITORIAL.minClipMs) {
       const cap = segment.kind === 'flow' ? EDITORIAL.maxFlowMs : EDITORIAL.maxRouteMs;
@@ -232,11 +283,17 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
     narration: name === UNNAMED ? '' : `That's ${spoken(name)}`,
   });
 
-  // Never say the same thing twice in a row (e.g. a hook promise that is also the home caption).
+  // Never say the same thing twice in a row (e.g. a hook promise that is also the home
+  // tagline): introduce the product instead, once, or stay quiet.
   let last = '';
+  let introduced = false;
   for (const [i, beat] of beats.entries()) {
-    const line = (beat.narration ?? '').toLowerCase();
-    if (line && line === last) beats[i] = { ...beat, narration: '' };
+    let line = beat.narration ?? '';
+    if (line && last && same(line, last)) {
+      line = !introduced && name !== UNNAMED ? `Here's ${spoken(name)}` : '';
+      introduced = true;
+      beats[i] = { ...beat, narration: line };
+    }
     if (line) last = line;
   }
 

@@ -48,7 +48,10 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Script from the storyboard (one `narration` line per beat, editable) ([ADR-0011](docs/decisions/0011-local-narration.md), [docs/narration.md](docs/narration.md))
 - ✅ Local TTS: Kokoro (`kokoro-onnx`), macOS `say`, `espeak-ng`; silent with a stated reason when none is available
 - ✅ Timing sync: lines fitted to beats (lengthen cards/stills, slow clips ≥ 0.75×, speed lines ≤ 1.2×), two-pass loudness to −14 LUFS / ≤ −1 dBTP, checked in QA
-- 🗓 Subtitles (`.srt`), music with ducking, AI-written scripts, cloud TTS providers (with consent), non-English voices
+- ✅ Signposted script lines ("Next: …", "Watch: …", "And finally: …", feature values), repeated lines replaced with an introduction
+- ✅ Subtitles (`video/demo.srt`, `video/demo.vtt`) from the spoken lines
+- ✅ Music bed ducked under the voice: `--music generated` (synthesised pad, no licence to track) or `--music <your file>`
+- 🗓 AI-written scripts, cloud TTS providers (with consent), non-English voices
 
 ## Phase 5 — Video Production 🚧
 
@@ -56,7 +59,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Captions and title/end cards (drawn by Chromium), branded frame, push-in on stills, eased pan for vertical, `xfade` transitions on reveals only
 - ✅ Exports: 16:9 and 9:16 with the short-form safe zone; contact sheets and `qa-report.json`
 - ✅ Shader transitions: `--transitions noise-dissolve|zoom-warp|lens`, Curio Thread Studio GLSL originals rendered with headless WebGL (SwiftShader), `xfade` fallback, captions kept out of transitions (ADR-0010 amendment 1)
-- 🗓 Transition sounds (whoosh on the midpoint)
+- ✅ Transition sounds (`--transition-sounds`): synthesised whoosh peaking on each transition's midpoint
 - 🗓 Zoom-to-click, cursor highlights, device frames; 1:1 export; thumbnail; social post copy
 - 🗓 Remotion as an optional adapter, subject to its licence (ADR-0005)
 

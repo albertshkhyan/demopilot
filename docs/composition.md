@@ -98,8 +98,7 @@ If WebGL is unavailable or a shader fails, DemoPilot uses the `xfade` fallback. 
 
 ## Not implemented yet
 
-- Music and subtitles (narration is implemented: [narration.md](narration.md)).
-- Transition sounds (a whoosh on the transition midpoint).
+- AI-written scripts. Narration, subtitles, music and transition sounds are implemented: see [narration.md](narration.md).
 - Cursor highlights and zoom-to-click.
 - Square (1:1) export and thumbnails.
 - AI-written storyboards.

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CaptureTimelineSchema,
@@ -38,7 +38,21 @@ import {
   mixArgs,
   muxArgs,
   normalizeLoudness,
+  type Placement,
 } from './narration.js';
+import {
+  fileMusicArgs,
+  finalMixArgs,
+  generatedMusicArgs,
+  toSrt,
+  toVtt,
+  transitionMidpointsMs,
+  whooshArgs,
+} from './soundtrack.js';
+
+/** Stem levels before the final mix: the voice sits ~16 LU above the music bed. */
+const VOICE_STEM_LUFS = -16;
+const MUSIC_BED_LUFS = -32;
 import { expectedDurationMs } from './compose.js';
 
 export interface ComposeRunOptions {
@@ -56,6 +70,10 @@ export interface ComposeRunOptions {
   /** Speech engine: 'auto' (default) picks Kokoro, then say, then espeak-ng. */
   readonly voiceEngine?: 'auto' | VoiceEngineId;
   readonly voice?: string;
+  /** Music bed: none (default), generated (a synthesised pad), or the user's own file. */
+  readonly music?: 'none' | 'generated' | { readonly file: string };
+  /** A soft whoosh on every transition (default false). */
+  readonly transitionSounds?: boolean;
   /** Environment used to find speech engines (default process.env). */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly toolVersion: string;
@@ -166,7 +184,8 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
   let storyboard = drafted;
   let issues = draftIssues;
   let narration: NarrationScript | undefined;
-  let narrationAudio: string | undefined;
+  let soundtrack: string | undefined;
+  let soundSummary = '';
   let silentReason: string | undefined;
   const lines = storyboard.beats
     .map((b, index) => ({ index, beat: b.id, text: (b.narration ?? '').trim() }))
@@ -179,95 +198,190 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
           ...(options.voice !== undefined ? { voice: options.voice } : {}),
           ...(options.env ? { env: options.env } : {}),
         });
-  if (options.narration === false) silentReason = 'Narration was turned off (--no-narration).';
-  else if (!lines.length) silentReason = 'The storyboard has no narration lines.';
+  let noVoice: string | undefined;
+  if (options.narration === false) noVoice = 'Narration was turned off (--no-narration).';
+  else if (!lines.length) noVoice = 'The storyboard has no narration lines.';
   else if (!engine)
-    silentReason =
-      'No local speech engine was found (Kokoro, say or espeak-ng; see docs/narration.md).';
+    noVoice = 'No local speech engine was found (Kokoro, say or espeak-ng; see docs/narration.md).';
+  const music = options.music ?? 'none';
+  const wantSfx =
+    options.transitionSounds === true && storyboard.beats.some((b) => b.transitionIn !== 'cut');
+  if (!engine && music === 'none' && !wantSfx) silentReason = noVoice;
 
-  if (!engine) {
-    await tracker.skip('script', silentReason ?? 'no narration');
-    await tracker.skip('voice-over', silentReason ?? 'no narration');
-  } else {
+  if (engine) {
     await tracker.stage(
       'script',
       () => Promise.resolve(lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0)),
       (n) => `${lines.length} lines, ${n} words, from the storyboard`,
     );
+  } else {
+    await tracker.skip('script', noVoice ?? 'no narration');
+  }
+
+  if (silentReason) {
+    await tracker.skip('voice-over', silentReason);
+  } else {
     const result = await tracker.stage(
       'voice-over',
       async () => {
+        const run = options.signal ? { signal: options.signal } : {};
         const dir = join(runDir, 'audio');
         const work = join(dir, '.work');
         await rm(work, { recursive: true, force: true });
         await mkdir(work, { recursive: true });
-        const raw = lines.map((l, k) => ({
-          text: l.text,
-          out: join(work, `raw-${k}.${engine.id === 'say' ? 'aiff' : 'wav'}`),
-        }));
-        log.info('speaking narration', {
-          engine: engine.id,
-          voice: engine.voice,
-          lines: lines.length,
-        });
-        const meta = await engine.synthesize(raw, work, options.signal);
-        const lineMs = new Map<number, number>();
-        const clean: string[] = [];
-        for (const [k, l] of lines.entries()) {
-          const out = join(work, `line-${k}.wav`);
-          lineMs.set(l.index, await cleanLine(raw[k]?.out ?? '', out, options.signal));
-          clean.push(out);
+        let fitted: Storyboard = storyboard;
+        let warnings: string[] = [];
+        let voiceStem: string | undefined;
+        let placed: { placement: Placement; text: string; beat: string }[] = [];
+        let meta: { version?: string } = {};
+
+        if (engine) {
+          const raw = lines.map((l, k) => ({
+            text: l.text,
+            out: join(work, `raw-${k}.${engine.id === 'say' ? 'aiff' : 'wav'}`),
+          }));
+          log.info('speaking narration', {
+            engine: engine.id,
+            voice: engine.voice,
+            lines: lines.length,
+          });
+          meta = await engine.synthesize(raw, work, options.signal);
+          const lineMs = new Map<number, number>();
+          const clean = new Map<number, string>();
+          for (const [k, l] of lines.entries()) {
+            const out = join(work, `line-${k}.wav`);
+            lineMs.set(l.index, await cleanLine(raw[k]?.out ?? '', out, options.signal));
+            clean.set(l.index, out);
+          }
+          const fit = fitNarration(storyboard.beats, lineMs);
+          fitted = { ...storyboard, beats: fit.beats };
+          warnings = fit.warnings;
+          placed = fit.placements.map((p) => ({
+            placement: p,
+            text: fitted.beats[p.index]?.narration ?? '',
+            beat: fitted.beats[p.index]?.id ?? '',
+          }));
+          const mixed = join(work, 'voice-raw.wav');
+          await runTool(
+            'ffmpeg',
+            mixArgs(
+              fit.placements.map((p) => ({ path: clean.get(p.index) ?? '', placement: p })),
+              expectedDurationMs(fitted.beats),
+              mixed,
+            ),
+            run,
+          );
+          voiceStem = join(dir, 'narration.wav');
+          await normalizeLoudness(mixed, voiceStem, options.signal, VOICE_STEM_LUFS);
         }
-        const fit = fitNarration(storyboard.beats, lineMs);
-        const fitted: Storyboard = { ...storyboard, beats: fit.beats };
+
         const totalMs = expectedDurationMs(fitted.beats);
-        const mixed = join(work, 'mix.wav');
+        let musicStem: string | undefined;
+        if (music !== 'none') {
+          const rawMusic = join(work, 'music-raw.wav');
+          await runTool(
+            'ffmpeg',
+            music === 'generated'
+              ? generatedMusicArgs(totalMs, rawMusic)
+              : fileMusicArgs(music.file, totalMs, rawMusic),
+            run,
+          );
+          musicStem = join(work, 'music.wav');
+          // Without a voice on top, the music is the soundtrack: level it like one.
+          await normalizeLoudness(
+            rawMusic,
+            musicStem,
+            options.signal,
+            voiceStem ? MUSIC_BED_LUFS : LOUDNESS.integratedLufs,
+          );
+        }
+        const midpoints = wantSfx ? transitionMidpointsMs(fitted.beats) : [];
+        let sfxStem: string | undefined;
+        if (midpoints.length) {
+          sfxStem = join(work, 'sfx.wav');
+          await runTool('ffmpeg', whooshArgs(midpoints, totalMs, sfxStem), run);
+        }
+
+        const mix = join(work, 'soundtrack-raw.wav');
         await runTool(
           'ffmpeg',
-          mixArgs(
-            fit.placements.map((p) => ({
-              path: clean[lines.findIndex((l) => l.index === p.index)] ?? '',
-              placement: p,
-            })),
+          finalMixArgs(
+            {
+              ...(voiceStem ? { voice: voiceStem } : {}),
+              ...(musicStem ? { music: musicStem } : {}),
+              ...(sfxStem ? { sfx: sfxStem } : {}),
+            },
             totalMs,
-            mixed,
+            mix,
           ),
-          options.signal ? { signal: options.signal } : {},
+          run,
         );
-        const audio = join(dir, 'narration.wav');
-        const loudness = await normalizeLoudness(mixed, audio, options.signal);
+        const track = join(dir, 'soundtrack.wav');
+        const loudness = await normalizeLoudness(mix, track, options.signal);
         await rm(work, { recursive: true, force: true });
-        const script = NarrationScriptSchema.parse({
-          schemaVersion: SCHEMA_VERSION,
-          generatedAt: now().toISOString(),
-          engine: {
-            id: engine.id,
-            voice: engine.voice,
-            ...(meta.version ? { version: meta.version } : {}),
-          },
-          lines: fit.placements.map((p) => ({
-            beat: fitted.beats[p.index]?.id ?? '',
-            text: fitted.beats[p.index]?.narration ?? '',
-            startMs: p.startMs,
-            durationMs: p.durationMs,
-            tempo: p.tempo,
-          })),
-          loudness,
-          audio: 'audio/narration.wav',
-        });
+        await tracker.addArtifact('soundtrack', track);
+
+        const musicKind = music === 'none' ? 'none' : music === 'generated' ? 'generated' : 'file';
+        let script: NarrationScript | undefined;
+        if (engine && voiceStem) {
+          const timed = placed.map((p) => ({
+            startMs: p.placement.startMs,
+            durationMs: p.placement.durationMs,
+            text: p.text,
+          }));
+          const srt = join(runDir, 'video', 'demo.srt');
+          const vtt = join(runDir, 'video', 'demo.vtt');
+          await mkdir(join(runDir, 'video'), { recursive: true });
+          await writeFile(srt, toSrt(timed));
+          await writeFile(vtt, toVtt(timed));
+          await tracker.addArtifact('subtitles', srt);
+          await tracker.addArtifact('subtitles', vtt);
+          script = NarrationScriptSchema.parse({
+            schemaVersion: SCHEMA_VERSION,
+            generatedAt: now().toISOString(),
+            engine: {
+              id: engine.id,
+              voice: engine.voice,
+              ...(meta.version ? { version: meta.version } : {}),
+            },
+            lines: placed.map((p) => ({
+              beat: p.beat,
+              text: p.text,
+              startMs: p.placement.startMs,
+              durationMs: p.placement.durationMs,
+              tempo: p.placement.tempo,
+            })),
+            loudness,
+            audio: 'audio/narration.wav',
+            soundtrack: 'audio/soundtrack.wav',
+            music: musicKind,
+            transitionSounds: midpoints.length,
+            subtitles: ['video/demo.srt', 'video/demo.vtt'],
+          });
+          await writeJsonAtomic(join(runDir, 'narration.json'), script);
+          await tracker.addArtifact('narration-audio', voiceStem);
+          await tracker.addArtifact('narration-script', join(runDir, 'narration.json'));
+        }
         // The storyboard on disk is the one the video is cut to.
         await writeJsonAtomic(join(runDir, 'storyboard.json'), fitted);
-        await writeJsonAtomic(join(runDir, 'narration.json'), script);
-        await tracker.addArtifact('narration-audio', audio);
-        await tracker.addArtifact('narration-script', join(runDir, 'narration.json'));
-        return { fitted, script, audio, warnings: fit.warnings };
+        const parts = [
+          script
+            ? `${script.lines.length} lines spoken with ${script.engine.id} (${script.engine.voice})`
+            : `no voice (${noVoice ?? 'none'})`,
+          musicKind === 'none'
+            ? ''
+            : `${musicKind} music${script ? ', ducked under the voice' : ''}`,
+          midpoints.length ? `${midpoints.length} transition sound(s)` : '',
+          `${loudness.integratedLufs.toFixed(1)} LUFS, true peak ${loudness.truePeakDb.toFixed(1)} dBTP`,
+        ];
+        return { fitted, script, track, warnings, summary: parts.filter(Boolean).join('; ') };
       },
-      (r) =>
-        `${r.script.lines.length} lines spoken with ${r.script.engine.id} (${r.script.engine.voice}); ${r.script.loudness.integratedLufs.toFixed(1)} LUFS, true peak ${r.script.loudness.truePeakDb.toFixed(1)} dBTP`,
+      (r) => r.summary,
     );
     storyboard = result.fitted;
     narration = result.script;
-    narrationAudio = result.audio;
+    soundtrack = result.track;
+    soundSummary = result.summary;
     issues = [
       ...reviewStoryboard(storyboard),
       ...result.warnings.map((message) => ({
@@ -291,11 +405,11 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
         ...(options.webgl !== undefined ? { webgl: options.webgl } : {}),
       });
       for (const v of made) {
-        if (narrationAudio) {
+        if (soundtrack) {
           const voiced = v.path.replace(/\.mp4$/, '.voiced.mp4');
           await runTool(
             'ffmpeg',
-            muxArgs(v.path, narrationAudio, voiced),
+            muxArgs(v.path, soundtrack, voiced),
             options.signal ? { signal: options.signal } : {},
           );
           await rename(voiced, v.path);
@@ -330,11 +444,11 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
             passed: true,
             detail: v.transitions.detail,
           },
-          narration
+          soundtrack
             ? {
                 name: 'audio',
                 passed: info.audio,
-                detail: `Narration by ${narration.engine.id} (${narration.engine.voice}).`,
+                detail: `Soundtrack: ${soundSummary}.`,
               }
             : {
                 name: 'audio',
@@ -342,7 +456,7 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
                 detail: `Silent: ${silentReason ?? 'no narration'}`,
               },
         ];
-        if (narration && info.audio) {
+        if (soundtrack && info.audio) {
           const m = await measureLoudness(v.path, options.signal);
           checks.push({
             name: 'loudness',
@@ -376,7 +490,11 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
       if (!report.passed) {
         throw new DemoPilotError(
           'COMPOSE_FAILED',
-          'Automated video checks failed; see qa-report.json.',
+          `Automated video checks failed (${report.videos
+            .flatMap((v) =>
+              v.checks.filter((c) => !c.passed).map((c) => `${v.format} ${c.name}: ${c.detail}`),
+            )
+            .join('; ')}); see qa-report.json.`,
         );
       }
       return report;

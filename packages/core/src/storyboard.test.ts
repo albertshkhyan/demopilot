@@ -5,6 +5,7 @@ import {
   buildStoryboard,
   clipDurationMs,
   hookLine,
+  narrationFor,
   reviewStoryboard,
   siteNameFrom,
   spoken,
@@ -196,9 +197,47 @@ describe('reviewStoryboard', () => {
     );
     expect(board.beats.map((b) => b.narration)).toEqual([
       'Fresh bread daily.',
-      '', // same as the hook: not repeated
-      'Add to cart.',
+      '', // same as the hook, and there is no name to introduce instead
+      'And finally: Add to cart.',
       '', // no project name to sign off with
+    ]);
+    const line = (purpose: Parameters<typeof narrationFor>[0]['purpose'], rehook = 0) =>
+      narrationFor({ purpose, caption: 'Leaderboard', rehook });
+    expect([
+      line('SETUP'),
+      line('REHOOK', 0),
+      line('REHOOK', 1),
+      line('REVEAL'),
+      line('PAYOFF'),
+    ]).toEqual([
+      'Leaderboard.',
+      'Next: Leaderboard.',
+      'Then: Leaderboard.',
+      'Watch: Leaderboard.',
+      'And finally: Leaderboard.',
+    ]);
+    expect(
+      narrationFor({
+        purpose: 'REHOOK',
+        caption: 'Daily',
+        rehook: 0,
+        feature: { name: 'Daily challenge', userValue: 'Five new questions every day' },
+      }),
+    ).toBe('Daily challenge: Five new questions every day.');
+    // Titled site: a repeated tagline becomes an introduction instead of silence.
+    const titled = buildStoryboard(
+      input(
+        timeline('recordings/session.webm', [
+          seg('route', '/', 500, 3500, 'Fresh bread · Shop'),
+          seg('route', '/menu', 4000, 7000, 'Menu · Shop'),
+        ]),
+      ),
+    );
+    expect(titled.beats.map((b) => b.narration)).toEqual([
+      'Fresh bread.',
+      "Here's Shop.",
+      'And finally: Menu.', // no flows: the last page is the payoff
+      "That's Shop.",
     ]);
     expect(hookLine('Acme', 'Ship it.')).toBe('Ship it.');
     expect(hookLine('Acme', 'one two three four five six seven eight nine ten eleven')).toBe(

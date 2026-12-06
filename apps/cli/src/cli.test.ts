@@ -364,6 +364,9 @@ describe('demopilot CLI', () => {
     const bad = testIO(cwd);
     expect(await runCli(['compose', '--transitions', 'wobble'], bad, withFfmpeg)).toBe(2);
     expect(bad.stderr).toMatch(/Allowed choices are .*noise-dissolve, zoom-warp, lens/);
+    const noMusic = testIO(cwd);
+    expect(await runCli(['compose', '--music', 'missing.mp3'], noMusic, withFfmpeg)).toBe(1);
+    expect(noMusic.stderr).toContain('--music must be none, generated, or an audio file');
   });
 
   it('--help and --version succeed', async () => {

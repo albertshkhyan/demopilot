@@ -26,6 +26,16 @@ export {
   type FfmpegStatus,
 } from './ffmpeg.js';
 export {
+  fileMusicArgs,
+  finalMixArgs,
+  generatedMusicArgs,
+  toSrt,
+  toVtt,
+  transitionMidpointsMs,
+  whooshArgs,
+  type TimedLine,
+} from './soundtrack.js';
+export {
   DEFAULT_VOICES,
   LOUDNESS,
   NARRATION_TIMING,
