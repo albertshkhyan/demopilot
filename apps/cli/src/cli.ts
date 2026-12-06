@@ -54,6 +54,8 @@ interface PlanCliOptions {
   allowExternalRequests?: boolean;
   startupTimeout?: number;
   isolation: 'host' | 'container';
+  discoverRoutes?: number | true;
+  discoverDepth?: number;
   /** Path from --config, false from --no-config, undefined to use <project>/demopilot.config.json. */
   config?: string | false;
   out: string;
@@ -70,6 +72,13 @@ function parsePort(value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 65535)
     throw new InvalidArgumentError('Must be an integer between 1 and 65535.');
+  return n;
+}
+
+function parseCount(value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 100)
+    throw new InvalidArgumentError('Must be an integer between 1 and 100.');
   return n;
 }
 
@@ -118,6 +127,12 @@ function addPlanOptions(cmd: Command): Command {
         .choices(['host', 'container'])
         .default('host'),
     )
+    .option(
+      '--discover-routes [max]',
+      'also capture routes found by following same-origin links (default max: 10)',
+      parseCount,
+    )
+    .option('--discover-depth <n>', 'link depth for --discover-routes (default: 2)', parseCount)
     .option('--config <path>', 'config file (default: <dir>/demopilot.config.json if present)')
     .option('--no-config', 'ignore demopilot.config.json')
     .option('--out <dir>', 'output directory', DEFAULT_OUT)
@@ -137,6 +152,14 @@ function toPlanOptions(o: PlanCliOptions, cmd: Command): PlanOptions {
       ? { startupTimeoutMs: Math.round(o.startupTimeout * 1000) }
       : {}),
     ...(o.route.length > 0 ? { routes: o.route } : {}),
+    ...(o.discoverRoutes !== undefined
+      ? {
+          discover: {
+            maxRoutes: o.discoverRoutes === true ? 10 : Math.min(o.discoverRoutes, 100),
+            maxDepth: Math.min(o.discoverDepth ?? 2, 5),
+          },
+        }
+      : {}),
     ...(fromCli('video') ? { video: o.video } : {}),
     isolation: o.isolation,
   };

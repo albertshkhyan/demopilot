@@ -60,6 +60,7 @@ flowchart LR
 | Screenshots + browser video of chosen routes (Playwright/Chromium)                                                                | ✅ Implemented          |
 | Block browser requests to external hosts                                                                                          | ✅ Implemented          |
 | Scripted interaction flows (click, type, press, wait, screenshot) via `demopilot.config.json`                                     | ✅ Implemented          |
+| Route discovery by following same-origin links (`--discover-routes`), skipping logout/delete-like links                           | ✅ Implemented          |
 | Run manifest with per-stage status (`demopilot status`)                                                                           | ✅ Implemented          |
 | Secret redaction in logs and app output                                                                                           | ✅ Implemented          |
 | Container sandbox (`--isolation container`, Docker): no host mounts, secrets excluded, non-root, no capabilities, resource limits | ✅ Implemented (opt-in) |
@@ -183,7 +184,7 @@ pnpm demopilot status
 | `demopilot init [dir]`     | ✅ Create `demopilot.config.json` from the analysis |
 | `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing       |
 
-Common options for `plan`/`capture`: `--isolation host|container`, `--config <path>`, `--no-config`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
+Common options for `plan`/`capture`: `--isolation host|container`, `--discover-routes [max]`, `--discover-depth <n>`, `--config <path>`, `--no-config`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
 
 Exit codes: `0` success, `1` error, `2` usage error or planned command, `3` plan not approved.
 

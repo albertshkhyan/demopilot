@@ -34,6 +34,7 @@ export type {
   CaptureResult,
   CapturedFile,
   CapturedPage,
+  DiscoveryResult,
   Recorder,
 } from './recorder.js';
 export { IMPLEMENTED_STAGES, RunTracker } from './run-tracker.js';

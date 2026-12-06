@@ -243,6 +243,22 @@ describe('buildExecutionPlan with container isolation', () => {
   });
 });
 
+describe('buildExecutionPlan with route discovery', () => {
+  it('records discovery limits in the capture step and plan id', () => {
+    const plain = buildExecutionPlan(analysis(), { now });
+    const discovering = buildExecutionPlan(analysis(), {
+      discover: { maxRoutes: 5, maxDepth: 2 },
+      now,
+    });
+    expect(getStep(plain, 'capture').discover).toBeNull();
+    expect(getStep(discovering, 'capture')).toMatchObject({
+      discover: { maxRoutes: 5, maxDepth: 2 },
+    });
+    expect(getStep(discovering, 'capture').description).toMatch(/up to 5 discovered/);
+    expect(discovering.planId).not.toBe(plain.planId);
+  });
+});
+
 describe('canonicalJson', () => {
   it('sorts keys recursively', () => {
     expect(canonicalJson({ b: 1, a: { d: [2, { z: 1, y: 2 }], c: undefined } })).toBe(

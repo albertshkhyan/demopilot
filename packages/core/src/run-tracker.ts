@@ -17,6 +17,7 @@ export const IMPLEMENTED_STAGES: ReadonlySet<StageId> = new Set<StageId>([
   'analysis',
   'environment-detection',
   'launch',
+  'exploration',
   'recording',
   'export',
 ]);
@@ -89,6 +90,14 @@ export class RunTracker {
       durationMs: record.durationMs,
       ...(message ? { detail: message } : {}),
     });
+  }
+
+  /** Mark a stage as deliberately not run, with the reason. */
+  async skip(id: StageId, message: string): Promise<void> {
+    const record = this.record(id);
+    record.status = 'skipped';
+    record.message = message;
+    await this.persist();
   }
 
   async addArtifact(kind: ArtifactKind, absolutePath: string): Promise<void> {

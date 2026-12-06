@@ -6,7 +6,12 @@ import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CaptureStep } from '@demopilot/contracts';
 import { silentLogger } from '@demopilot/logger';
-import { PlaywrightRecorder, getBrowserStatus, routeSlug } from './playwright-recorder.js';
+import {
+  PlaywrightRecorder,
+  classifyLink,
+  getBrowserStatus,
+  routeSlug,
+} from './playwright-recorder.js';
 
 describe('routeSlug', () => {
   it.each([
@@ -16,6 +21,30 @@ describe('routeSlug', () => {
     ['/../../etc/passwd', 'etc-passwd'],
   ])('%s -> %s', (route, slug) => expect(routeSlug(route)).toBe(slug));
 });
+
+describe('classifyLink', () => {
+  const base = 'http://localhost:3000';
+  it.each([
+    ['/pricing', { route: '/pricing' }],
+    ['http://localhost:3000/docs?page=2#intro', { route: '/docs?page=2' }],
+    ['https://example.com/', { reason: 'other origin' }],
+    ['http://localhost:3001/', { reason: 'other origin' }],
+    ['mailto:a@example.com', { reason: 'mailto: link' }],
+    ['/logout', { reason: 'looks state-changing (logout/delete/…)' }],
+    ['/account/delete', { reason: 'looks state-changing (logout/delete/…)' }],
+    ['/users/sign-out', { reason: 'looks state-changing (logout/delete/…)' }],
+    ['/report.pdf', { reason: 'file download' }],
+    ['/deleted-items', { route: '/deleted-items' }],
+  ])('%s', (href, expected) => expect(classifyLink(href, base)).toEqual(expected));
+});
+
+/** Link graph for discovery: / → /a, /b ; /a → /c ; /c → /d. Plus traps that must be skipped. */
+const LINKS: Record<string, string[]> = {
+  '/': ['/a', '/b', '/logout', 'https://example.com/', '/file.pdf', '#top', '/a#again'],
+  '/a': ['/c', '/'],
+  '/b': [],
+  '/c': ['/d'],
+};
 
 const PAGE = (url: string): string =>
   `<title>Test ${url}</title><h1>Hello</h1><img src="https://example.com/x.png">` +
@@ -28,6 +57,7 @@ describe.skipIf(!getBrowserStatus().installed)(
     let server: Server;
     let baseUrl = '';
     let dir = '';
+    let loggedOut = false;
 
     const step = (overrides: Partial<CaptureStep>): CaptureStep => ({
       kind: 'capture',
@@ -40,14 +70,18 @@ describe.skipIf(!getBrowserStatus().installed)(
       video: false,
       blockExternalRequests: true,
       flows: [],
+      discover: null,
       timeoutMs: 60_000,
       ...overrides,
     });
 
     beforeAll(async () => {
       server = createServer((req, res) => {
+        const path = req.url ?? '/';
+        if (path === '/logout') loggedOut = true;
         res.writeHead(200, { 'content-type': 'text/html' });
-        res.end(PAGE(req.url ?? '/'));
+        const links = (LINKS[path] ?? []).map((href) => `<a href="${href}">${href}</a>`).join(' ');
+        res.end(PAGE(path) + links);
       });
       await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
       baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -114,6 +148,31 @@ describe.skipIf(!getBrowserStatus().installed)(
           }),
         }),
       ).rejects.toThrow(/Flow "broken" step 2 \(click\) failed/);
+    }, 60_000);
+
+    it('discovers same-origin routes breadth-first within limits and skips unsafe links', async () => {
+      const recorder = new PlaywrightRecorder();
+      const deep = await recorder.discover({
+        outputDir: dir,
+        log: silentLogger,
+        step: step({ discover: { maxRoutes: 10, maxDepth: 2 } }),
+      });
+      expect(deep.routes).toEqual(['/a', '/b', '/c']); // /d is depth 3
+      expect(
+        Object.fromEntries(deep.skipped.map((s) => [s.url.replace(baseUrl, ''), s.reason])),
+      ).toMatchObject({
+        '/logout': 'looks state-changing (logout/delete/…)',
+        'https://example.com/': 'other origin',
+        '/file.pdf': 'file download',
+      });
+      expect(loggedOut).toBe(false);
+
+      const limited = await recorder.discover({
+        outputDir: dir,
+        log: silentLogger,
+        step: step({ discover: { maxRoutes: 1, maxDepth: 3 } }),
+      });
+      expect(limited.routes).toEqual(['/a']);
     }, 60_000);
   },
 );

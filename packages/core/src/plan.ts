@@ -6,6 +6,7 @@ import {
   ViewportSchema,
   type ExecutionPlan,
   type ExecutionStep,
+  type Discovery,
   type Flow,
   type Isolation,
   type ProjectAnalysis,
@@ -37,6 +38,8 @@ export interface PlanOptions {
   readonly installTimeoutMs?: number;
   /** Scripted interactions to record after the routes. */
   readonly flows?: readonly Flow[];
+  /** Discover more routes by following same-origin links at run time. */
+  readonly discover?: Discovery;
   readonly now?: () => Date;
 }
 
@@ -222,7 +225,7 @@ export function buildExecutionPlan(
     {
       kind: 'capture',
       id: 'capture',
-      description: `Open ${routes.length} route(s)${flows.length ? ` and run ${flows.length} interaction flow(s)` : ''} in headless Chromium and record`,
+      description: `Open ${routes.length} route(s)${options.discover ? ` plus up to ${options.discover.maxRoutes} discovered by following same-origin links (depth ${options.discover.maxDepth})` : ''}${flows.length ? ` and run ${flows.length} interaction flow(s)` : ''} in headless Chromium and record`,
       baseUrl,
       routes,
       viewport,
@@ -230,6 +233,7 @@ export function buildExecutionPlan(
       video: options.video ?? true,
       blockExternalRequests: !(options.allowExternalRequests ?? false),
       flows,
+      discover: options.discover ?? null,
       timeoutMs: options.captureTimeoutMs ?? 120_000,
     },
     {

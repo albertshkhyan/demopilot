@@ -89,6 +89,7 @@ export function mergeConfig(config: ProjectConfig | undefined, cli: PlanOptions)
       ? { startupTimeoutMs: Math.round(config.startupTimeoutSeconds * 1000) }
       : {}),
     ...(config.flows !== undefined ? { flows: config.flows } : {}),
+    ...(config.discover !== undefined ? { discover: config.discover } : {}),
   };
   const fromCli = Object.fromEntries(
     Object.entries(cli).filter(

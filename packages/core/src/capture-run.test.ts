@@ -61,7 +61,8 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
       'recording',
       'export',
     ]);
-    expect(byStatus('not_implemented')).toHaveLength(9);
+    expect(byStatus('skipped')).toEqual(['exploration']);
+    expect(byStatus('not_implemented')).toHaveLength(8);
 
     // Persisted manifest is valid and matches; the app was stopped.
     const persisted = RunManifestSchema.parse(
@@ -71,6 +72,47 @@ describe.skipIf(process.platform === 'win32')('runCapture', () => {
     expect((await readLatestRun(out))?.manifest.runId).toBe(result.manifest.runId);
     await expect(fetch('http://localhost:4391/')).rejects.toThrow();
     expect(await readFile(join(result.runDir, 'app.log'), 'utf8')).toContain('Pulseboard running');
+  });
+
+  it('runs the exploration stage when discovery is requested and records the routes', async () => {
+    const recorded: string[][] = [];
+    const exploring: Recorder = {
+      name: 'exploring',
+      discover: () =>
+        Promise.resolve({
+          routes: ['/app'],
+          pagesVisited: 1,
+          skipped: [{ url: 'https://example.com/', reason: 'other origin' }],
+        }),
+      capture: ({ step }) => {
+        recorded.push([...step.routes]);
+        return fetchingRecorder.capture({ step, outputDir: out, log: silentLogger });
+      },
+    };
+    const result = await runCapture({
+      projectDir: EXAMPLE_WEB_DEMO,
+      outputRoot: out,
+      toolVersion: 'test',
+      planOptions: {
+        script: 'start',
+        port: 4397,
+        routes: ['/'],
+        discover: { maxRoutes: 3, maxDepth: 1 },
+      },
+      recorder: exploring,
+      approve: () => Promise.resolve(true),
+      log: silentLogger,
+    });
+    expect(result.manifest.stages.find((s) => s.id === 'exploration')).toMatchObject({
+      status: 'succeeded',
+      message: expect.stringContaining('/app') as unknown,
+    });
+    expect(recorded).toEqual([['/', '/app']]);
+    const saved = JSON.parse(
+      await readFile(join(result.runDir, 'discovered-routes.json'), 'utf8'),
+    ) as { discovered: string[] };
+    expect(saved.discovered).toEqual(['/app']);
+    expect(result.manifest.artifacts.some((a) => a.kind === 'discovered-routes')).toBe(true);
   });
 
   it('executes nothing when the plan is rejected', async () => {

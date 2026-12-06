@@ -1,13 +1,14 @@
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import type { FlowAction } from '@demopilot/contracts';
 import {
   DemoPilotError,
   isLoopbackHost,
   type CaptureRequest,
   type CaptureResult,
+  type DiscoveryResult,
   type CapturedFile,
   type CapturedPage,
   type Recorder,
@@ -45,6 +46,82 @@ export function routeSlug(route: string): string {
 export class PlaywrightRecorder implements Recorder {
   readonly name = 'playwright-chromium';
 
+  /**
+   * Breadth-first crawl of same-origin links, starting from the step's routes. Uses its own
+   * context (no video) with the same network policy. GET navigations only; links that look
+   * state-changing are never followed.
+   */
+  async discover(request: CaptureRequest): Promise<DiscoveryResult> {
+    const { step, log } = request;
+    const limits = step.discover;
+    if (!limits) return { routes: [], pagesVisited: 0, skipped: [] };
+    if (!getBrowserStatus().installed) {
+      throw new DemoPilotError(
+        'CAPTURE_FAILED',
+        'Chromium for Playwright is not installed. Run: pnpm browsers:install',
+      );
+    }
+    const known = new Set(step.routes);
+    const discovered: string[] = [];
+    const skipped = new Map<string, string>();
+    let queue = step.routes.map((route) => ({ route, depth: 0 }));
+    let pagesVisited = 0;
+    const browser = await chromium.launch({ headless: true });
+    const abort = (): void => void browser.close();
+    request.signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const context = await browser.newContext({
+        viewport: step.viewport,
+        acceptDownloads: false,
+        serviceWorkers: 'block',
+        permissions: [],
+      });
+      await applyNetworkPolicy(context, step.blockExternalRequests, log, () => undefined);
+      const page = await context.newPage();
+      while (queue.length > 0 && discovered.length < limits.maxRoutes) {
+        const next: typeof queue = [];
+        for (const { route, depth } of queue) {
+          if (discovered.length >= limits.maxRoutes) break;
+          const response = await page
+            .goto(new URL(route, step.baseUrl).toString(), { waitUntil: 'load', timeout: 30_000 })
+            .catch(() => null);
+          pagesVisited++;
+          if (!response || response.status() >= 400) continue;
+          await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined);
+          const hrefs: unknown = await page.evaluate(
+            "Array.from(document.querySelectorAll('a[href]'), (a) => a.href)",
+          );
+          for (const href of Array.isArray(hrefs) ? hrefs : []) {
+            if (typeof href !== 'string') continue;
+            const verdict = classifyLink(href, step.baseUrl);
+            if ('reason' in verdict) {
+              if (skipped.size < 200) skipped.set(href, verdict.reason);
+              continue;
+            }
+            if (known.has(verdict.route)) continue;
+            known.add(verdict.route);
+            if (discovered.length >= limits.maxRoutes) {
+              skipped.set(href, 'route limit reached');
+              continue;
+            }
+            discovered.push(verdict.route);
+            log.info('discovered route', { route: verdict.route, depth: depth + 1 });
+            if (depth + 1 < limits.maxDepth) next.push({ route: verdict.route, depth: depth + 1 });
+          }
+        }
+        queue = next;
+      }
+      return {
+        routes: discovered,
+        pagesVisited,
+        skipped: [...skipped].map(([url, reason]) => ({ url, reason })),
+      };
+    } finally {
+      request.signal?.removeEventListener('abort', abort);
+      await browser.close().catch(() => undefined);
+    }
+  }
+
   async capture(request: CaptureRequest): Promise<CaptureResult> {
     const { step, outputDir, log } = request;
     if (!getBrowserStatus().installed) {
@@ -74,17 +151,7 @@ export class PlaywrightRecorder implements Recorder {
         permissions: [],
         ...(step.video ? { recordVideo: { dir: videoDir, size: step.viewport } } : {}),
       });
-      if (step.blockExternalRequests) {
-        await context.route('**/*', async (route) => {
-          const url = new URL(route.request().url());
-          const local =
-            url.protocol === 'data:' || url.protocol === 'blob:' || isLoopbackHost(url.hostname);
-          if (local) return route.continue();
-          blockedRequests++;
-          log.debug('blocked external request', { host: url.hostname });
-          return route.abort('blockedbyclient');
-        });
-      }
+      await applyNetworkPolicy(context, step.blockExternalRequests, log, () => blockedRequests++);
 
       const page = await context.newPage();
       for (const [index, route] of step.routes.entries()) {
@@ -155,6 +222,53 @@ export class PlaywrightRecorder implements Recorder {
       await browser?.close().catch(() => undefined);
     }
   }
+}
+
+/** Abort non-loopback requests when the plan says so. */
+async function applyNetworkPolicy(
+  context: BrowserContext,
+  block: boolean,
+  log: CaptureRequest['log'],
+  onBlocked: () => void,
+): Promise<void> {
+  if (!block) return;
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    const local =
+      url.protocol === 'data:' || url.protocol === 'blob:' || isLoopbackHost(url.hostname);
+    if (local) return route.continue();
+    onBlocked();
+    log.debug('blocked external request', { host: url.hostname });
+    return route.abort('blockedbyclient');
+  });
+}
+
+/** Links that could change server state or download files are never followed during discovery. */
+const UNSAFE_PATH =
+  /(^|[/_-])(log-?out|sign-?out|delete|destroy|remove|unsubscribe|reset)([/_.-]|$)/i;
+const FILE_EXTENSION =
+  /\.(pdf|zip|gz|tgz|dmg|exe|pkg|msi|png|jpe?g|gif|svg|webp|mp4|webm|mp3|csv|xlsx?|docx?|json|xml|txt)$/i;
+
+/**
+ * Decide whether a link found on a page becomes a route to capture. Returns the route
+ * (path + query, no fragment) or the reason it was skipped.
+ */
+export function classifyLink(
+  href: string,
+  baseUrl: string,
+): { route: string } | { reason: string } {
+  let url: URL;
+  try {
+    url = new URL(href, baseUrl);
+  } catch {
+    return { reason: 'invalid URL' };
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    return { reason: `${url.protocol} link` };
+  if (url.origin !== new URL(baseUrl).origin) return { reason: 'other origin' };
+  if (UNSAFE_PATH.test(url.pathname)) return { reason: 'looks state-changing (logout/delete/…)' };
+  if (FILE_EXTENSION.test(url.pathname)) return { reason: 'file download' };
+  return { route: `${url.pathname}${url.search}` };
 }
 
 const ACTION_TIMEOUT_MS = 10_000;
