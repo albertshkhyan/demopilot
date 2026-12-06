@@ -7,12 +7,14 @@ pnpm demopilot compose                           # latest run → storyboard.jso
 
 Requires FFmpeg (`pnpm demopilot doctor` checks it) and Playwright's Chromium.
 
-| Option                | Meaning                                                                                                           |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `[run]`               | Run directory or run id. Default: latest run in `--out`.                                                          |
-| `--format`            | `landscape` (1920×1080), `vertical` (1080×1920) or `both` (default).                                              |
-| `--storyboard <file>` | Use an edited storyboard instead of generating one.                                                               |
-| `--features <file>`   | `features.json` for captions and the promise. Default: `<out>/features.json` when it belongs to the same project. |
+| Option                  | Meaning                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `[run]`                 | Run directory or run id. Default: latest run in `--out`.                                                          |
+| `--format`              | `landscape` (1920×1080), `vertical` (1080×1920) or `both` (default).                                              |
+| `--storyboard <file>`   | Use an edited storyboard instead of generating one.                                                               |
+| `--features <file>`     | `features.json` for captions and the promise. Default: `<out>/features.json` when it belongs to the same project. |
+| `--transitions <style>` | Style of the earned transitions in a generated storyboard. Default `fade`. See [Transitions](#transitions).       |
+| `--no-webgl`            | Render shader transitions with their FFmpeg fallback instead of WebGL.                                            |
 
 ## What you get
 
@@ -32,7 +34,7 @@ Each beat has:
 - `purpose`
 - `durationMs`
 - `caption` (≤ 90 characters; keep it under 60)
-- `transitionIn` (`cut`, `fade`, `zoomin`, `circleopen`, `dissolve`)
+- `transitionIn` (`cut`, `fade`, `zoomin`, `circleopen`, `dissolve`, `noise-dissolve`, `zoom-warp`, `lens`)
 - a `visual`, one of:
   - `card`: a title card with a subtitle
   - `clip`: a span of the recording, optionally sped up (0.5–3×). `durationMs` must equal `(endMs - startMs) / speed`.
@@ -57,6 +59,7 @@ Contributed by **Curio Thread Studio** from its short-form video playbook. These
 | A new hook, reveal or twist at least every 8 s                        | warning     |
 | A still or card is held ≤ 3.5 s (change the picture every 2–3 s)      | warning     |
 | At most 3 transitions                                                 | warning     |
+| One transition style per video                                        | warning     |
 | Payoff in the last third, not in the final half-second                | warning     |
 | End on a LOOP beat                                                    | warning     |
 | Captions under 60 characters                                          | warning     |
@@ -64,10 +67,37 @@ Contributed by **Curio Thread Studio** from its short-form video playbook. These
 
 **Vertical safe zone:** captions sit between 12% and 26% of the height, and content between 28% and 72%. Nothing goes in the bottom quarter, where platform UI covers the video.
 
+## Transitions
+
+Hard cuts are the default. Generated storyboards use a transition only into reveals, the payoff and the end card, at most three times.
+
+| Style                                      | Rendered with  | Fallback without WebGL |
+| ------------------------------------------ | -------------- | ---------------------- |
+| `fade`, `dissolve`, `zoomin`, `circleopen` | FFmpeg `xfade` | —                      |
+| `noise-dissolve`                           | WebGL shader   | `xfade dissolve`       |
+| `zoom-warp`                                | WebGL shader   | `xfade zoomin`         |
+| `lens`                                     | WebGL shader   | `xfade circleopen`     |
+
+The three shaders are originals from **Curio Thread Studio**, used with credit.
+
+- **noise-dissolve:** a noise dissolve with a glowing edge.
+- **zoom-warp:** pushes into the outgoing shot while the next one arrives from far away.
+- **lens:** a _stylized_ gravitational-lens look. It is not a physical simulation.
+
+How a shader transition is made:
+
+1. The last frames of the outgoing beat and the first frames of the incoming one are extracted, so both shots keep moving.
+2. Each pair is blended in headless Chromium with WebGL. Chromium uses its SwiftShader software renderer, so no GPU is needed and the output is the same on every machine.
+3. The frames are encoded and spliced in place of the overlap. The video has exactly the same length as with `xfade`.
+
+A transition lasts at most 0.4 s, rounded to whole frames. Captions are hidden while a transition plays.
+
+If WebGL is unavailable or a shader fails, DemoPilot uses the `xfade` fallback. The `transitions` check in `qa-report.json` says which path was used. The shader page runs DemoPilot's own fixed script, with every network request refused. The only project data it receives is decoded video frames.
+
 ## Not implemented yet
 
 - Narration and music: videos are silent.
-- Shader transitions.
+- Transition sounds (a whoosh on the transition midpoint).
 - Cursor highlights and zoom-to-click.
 - Square (1:1) export and thumbnails.
 - AI-written storyboards.

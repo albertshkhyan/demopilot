@@ -519,7 +519,21 @@ export type CaptureTimeline = z.infer<typeof CaptureTimelineSchema>;
 export const BeatPurposeSchema = z.enum(['HOOK', 'SETUP', 'REHOOK', 'REVEAL', 'PAYOFF', 'LOOP']);
 export type BeatPurpose = z.infer<typeof BeatPurposeSchema>;
 
-export const TransitionSchema = z.enum(['cut', 'fade', 'zoomin', 'circleopen', 'dissolve']);
+/**
+ * cut, fade, zoomin, circleopen and dissolve are FFmpeg xfade transitions. noise-dissolve,
+ * zoom-warp and lens are WebGL shader transitions (Curio Thread Studio originals); each
+ * falls back to an xfade transition when WebGL is unavailable.
+ */
+export const TransitionSchema = z.enum([
+  'cut',
+  'fade',
+  'zoomin',
+  'circleopen',
+  'dissolve',
+  'noise-dissolve',
+  'zoom-warp',
+  'lens',
+]);
 export type Transition = z.infer<typeof TransitionSchema>;
 
 export const BeatVisualSchema = z.discriminatedUnion('type', [

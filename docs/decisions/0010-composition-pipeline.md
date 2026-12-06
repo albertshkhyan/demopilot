@@ -35,4 +35,17 @@ A capture produces screenshots and one browser recording. Users need an edited v
 
 - `compose` needs FFmpeg (filters `xfade`, `zoompan`, `overlay`, `gblur`, `tile`, `concat`; encoder `libx264`). `doctor` checks this, and CI installs it and requires the tests to run.
 - Videos are silent until narration exists. The QA report says so.
-- Shader transitions (the studio's GLSL originals, rendered through headless WebGL with `xfade` as the fallback) are a follow-up.
+- Shader transitions were a follow-up; see amendment 1.
+
+## Amendment 1 (2026-12-07): shader transitions
+
+- **New transition styles.** `noise-dissolve`, `zoom-warp` and `lens` are added to `TransitionSchema`. They are Curio Thread Studio's original GLSL shaders, used with permission and credited in the README.
+- **WebGL rendering.** They render in headless Chromium with WebGL, forced onto SwiftShader (`--use-angle=swiftshader`). That needs no GPU, so CI and laptops get the same frames.
+  - Each transition blends the overlapping frames of both beats, so both shots keep moving.
+  - The result is encoded as a short clip and spliced in place of the overlap with `trim` + `concat`. Timing is identical to `xfade`.
+- **Fallback.** When WebGL is unavailable, turned off (`--no-webgl`) or a shader fails, each style falls back to an `xfade` transition (`dissolve`, `zoomin`, `circleopen`). Composition never fails because of a shader. `qa-report.json` records which path was used.
+- **JavaScript in the shader page.** Unlike the overlay pages, the shader page needs JavaScript. It runs only DemoPilot's fixed code. The page loads no URL, every network request is refused, and the only project-derived input is decoded video frames passed as image data. Rule 4 of AGENTS.md is unaffected: the overlay pages keep JavaScript disabled.
+- **Overlaps and captions.**
+  - Overlaps are rounded to whole frames.
+  - Captions are hidden while any transition plays, following the studio rule "no text inside a transition".
+- **Default unchanged.** `fade` stays the default style. `--transitions <style>` picks a style for generated storyboards. A storyboard that mixes styles gets a warning: one style per video.

@@ -13,6 +13,7 @@ import {
   type RunManifest,
   type Storyboard,
   type StoryboardIssue,
+  type Transition,
   type VideoFormat,
 } from '@demopilot/contracts';
 import {
@@ -33,6 +34,10 @@ export interface ComposeRunOptions {
   /** Hand-edited storyboard to use instead of generating one. */
   readonly storyboard?: Storyboard;
   readonly features?: FeatureReport;
+  /** Style of the earned transitions in a generated storyboard (default fade). */
+  readonly transition?: Transition;
+  /** false: never render shader transitions with WebGL; use the xfade fallback. */
+  readonly webgl?: boolean;
   readonly toolVersion: string;
   readonly log: Logger;
   readonly signal?: AbortSignal;
@@ -114,6 +119,7 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
           now,
           ...(analysis ? { analysis } : {}),
           ...(options.features ? { features: options.features } : {}),
+          ...(options.transition ? { transition: options.transition } : {}),
         });
       const found = reviewStoryboard(board);
       const path = join(runDir, 'storyboard.json');
@@ -142,6 +148,7 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
         formats: options.formats,
         log,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.webgl !== undefined ? { webgl: options.webgl } : {}),
       });
       for (const v of made) {
         await tracker.addArtifact('composed-video', v.path);
@@ -168,6 +175,11 @@ export async function composeRun(options: ComposeRunOptions): Promise<ComposeRun
             name: 'duration',
             passed: Math.abs(info.durationMs - v.expectedDurationMs) <= 250,
             detail: `${info.durationMs} ms (storyboard: ${v.expectedDurationMs} ms)`,
+          },
+          {
+            name: 'transitions',
+            passed: true,
+            detail: v.transitions.detail,
           },
           {
             name: 'no-audio-yet',

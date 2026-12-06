@@ -70,7 +70,8 @@ flowchart LR
 | Autonomous AI exploration, storyboards                                                                                                       | 🗓 Planned                                                                                |
 | Script generation, text-to-speech narration, subtitles                                                                                       | 🗓 Planned                                                                                |
 | Edited videos (`demopilot compose`): storyboard with editorial rules, captions, title/end cards, transitions, 16:9 + 9:16, QA contact sheets | ✅ Implemented (silent: narration not yet)                                               |
-| Zoom-to-click, cursor effects, device frames, shader transitions, 1:1                                                                        | 🗓 Planned                                                                                |
+| Shader transitions (`compose --transitions noise-dissolve\|zoom-warp\|lens`): WebGL, with an FFmpeg fallback                                 | ✅ Implemented                                                                           |
+| Zoom-to-click, cursor effects, device frames, 1:1                                                                                            | 🗓 Planned                                                                                |
 | Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs                                                                           | 🗓 Planned                                                                                |
 | DemoPilot Studio (web dashboard)                                                                                                             | 🗓 Planned                                                                                |
 | `demopilot generate`                                                                                                                         | 🗓 Planned                                                                                |
@@ -175,6 +176,7 @@ pnpm demopilot capture path/to/monorepo --package apps/web  # or the package nam
 ```bash
 pnpm demopilot compose            # latest run → storyboard.json + video/demo-landscape.mp4 + video/demo-vertical.mp4
 pnpm demopilot compose --storyboard path/to/edited-storyboard.json
+pnpm demopilot compose --transitions zoom-warp   # shader transitions: noise-dissolve, zoom-warp or lens
 ```
 
 Needs FFmpeg. DemoPilot builds a beat map from the recording: a hook card, each route and flow as a captioned clip (long ones sped up, short ones as stills with a push-in), and an end card that loops. It checks the beat map against editorial rules contributed by Curio Thread Studio, then renders 16:9 and 9:16 versions in a branded frame. Vertical videos keep text in the short-form safe zone and pan across wide content. Check the contact sheets before publishing. Videos are silent until narration lands. See [docs/composition.md](docs/composition.md).
@@ -262,6 +264,7 @@ DemoPilot follows [Semantic Versioning](https://semver.org). While the version i
 ## Credits
 
 - Editorial rules for composition (beat purposes, hook and re-hook timing, earned transitions, vertical safe zone) were contributed by **Curio Thread Studio** from its short-form video playbook.
+- The shader transitions `noise-dissolve`, `zoom-warp` and `lens` (`packages/video/src/shaders.ts`) are original GLSL shaders by **Curio Thread Studio**, used with permission.
 
 ## License
 

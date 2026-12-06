@@ -1,4 +1,4 @@
-import { mkdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type {
   Beat,
@@ -12,6 +12,13 @@ import type { Logger } from '@demopilot/logger';
 import { coverSize, formatSpec, type FormatSpec } from './layout.js';
 import { OverlayRenderer, captionHtml, cardHtml, frameHtml } from './overlays.js';
 import { runTool } from './ffmpeg.js';
+import {
+  ShaderRenderer,
+  XFADE_FALLBACK,
+  isShaderTransition,
+  progressAt,
+  type ShaderTransition,
+} from './shaders.js';
 
 const FPS = 30;
 const MAX_TRANSITION_S = 0.4;
@@ -24,6 +31,16 @@ export interface ComposeRequest {
   readonly formats: readonly VideoFormat[];
   readonly log: Logger;
   readonly signal?: AbortSignal;
+  /** Render shader transitions with WebGL when it works (default). false: always use xfade. */
+  readonly webgl?: boolean;
+}
+
+/** How the shader transitions of one video were rendered. */
+export interface TransitionReport {
+  readonly shader: number;
+  /** 'webgl', 'xfade' (fallback) or 'none' when the storyboard has no shader transitions. */
+  readonly path: 'webgl' | 'xfade' | 'none';
+  readonly detail: string;
 }
 
 export interface ComposedVideo {
@@ -34,6 +51,7 @@ export interface ComposedVideo {
   readonly width: number;
   readonly height: number;
   readonly expectedDurationMs: number;
+  readonly transitions: TransitionReport;
 }
 
 /** Resolve a run-relative path and refuse anything that leaves the run directory. */
@@ -53,7 +71,14 @@ export function transitionSeconds(beats: readonly Beat[], i: number): number {
   const beat = beats[i];
   const prev = beats[i - 1];
   if (!beat || !prev || beat.transitionIn === 'cut') return 0;
-  return Math.min(MAX_TRANSITION_S, prev.durationMs / 2000, beat.durationMs / 2000);
+  const s = Math.min(MAX_TRANSITION_S, prev.durationMs / 2000, beat.durationMs / 2000);
+  // Whole frames, so shader clips and xfade overlaps last exactly the same time.
+  return Math.floor(s * FPS + 1e-6) / FPS;
+}
+
+/** Number of frames in the transition into beat i. */
+export function transitionFrames(beats: readonly Beat[], i: number): number {
+  return Math.round(transitionSeconds(beats, i) * FPS);
 }
 
 export function expectedDurationMs(beats: readonly Beat[]): number {
@@ -73,6 +98,8 @@ export function beatArgs(options: {
   readonly source?: string; // video or still, absolute
   readonly card?: string; // rendered card PNG
   readonly caption?: string; // rendered caption PNG
+  /** Seconds into the beat during which the caption shows; captions stay out of transitions. */
+  readonly captionWindow?: { readonly from: number; readonly to: number };
   readonly output: string;
 }): string[] {
   const { beat, spec, output } = options;
@@ -127,7 +154,12 @@ export function beatArgs(options: {
   if (options.caption) {
     const index = inputs.filter((a) => a === '-i').length;
     inputs.push('-loop', '1', '-framerate', String(FPS), '-i', options.caption);
-    graph.push(`${last}[${index}:v]overlay=0:0:shortest=1[vc]`);
+    const w = options.captionWindow;
+    const enable =
+      w && (w.from > 0 || w.to < beat.durationMs / 1000)
+        ? `:enable='between(t,${w.from.toFixed(3)},${w.to.toFixed(3)})'`
+        : '';
+    graph.push(`${last}[${index}:v]overlay=0:0:shortest=1${enable}[vc]`);
     last = '[vc]';
   }
   graph.push(`${last}setsar=1,format=yuv420p[out]`);
@@ -159,15 +191,23 @@ export function beatArgs(options: {
   ];
 }
 
-/** ffmpeg argv that joins beat clips with hard cuts (concat) or earned transitions (xfade). */
+/**
+ * ffmpeg argv that joins beat clips with hard cuts (concat), xfade transitions, or
+ * pre-rendered shader transition clips. A shader clip replaces the overlap: the end of
+ * the previous beat and the start of the next are trimmed by its length, so the total
+ * duration is the same as with xfade.
+ */
 export function joinArgs(
   beats: readonly Beat[],
   clips: readonly string[],
   output: string,
+  shaderClips: ReadonlyMap<number, string> = new Map(),
 ): string[] {
-  const graph: string[] = clips.map(
-    (_c, i) =>
-      `[${i}:v]setpts=PTS-STARTPTS,fps=${FPS},settb=1/${FPS},setsar=1,format=yuv420p[s${i}]`,
+  const norm = `fps=${FPS},settb=1/${FPS},setsar=1,format=yuv420p`;
+  const graph: string[] = clips.map((_c, i) => `[${i}:v]setpts=PTS-STARTPTS,${norm}[s${i}]`);
+  const extra = [...shaderClips.entries()].sort((a, b) => a[0] - b[0]);
+  extra.forEach(([i], k) =>
+    graph.push(`[${clips.length + k}:v]setpts=PTS-STARTPTS,${norm}[t${i}]`),
   );
   let current = '[s0]';
   let elapsed = (beats[0]?.durationMs ?? 0) / 1000;
@@ -176,13 +216,20 @@ export function joinArgs(
     if (!beat) break;
     const td = transitionSeconds(beats, i);
     const out = `[j${i}]`;
-    if (td === 0) {
+    if (td > 0 && shaderClips.has(i)) {
+      graph.push(
+        `${current}trim=end=${(elapsed - td).toFixed(3)},setpts=PTS-STARTPTS[a${i}]`,
+        `[s${i}]trim=start=${td.toFixed(3)},setpts=PTS-STARTPTS[b${i}]`,
+        `[a${i}][t${i}][b${i}]concat=n=3:v=1:a=0,settb=1/${FPS}${out}`,
+      );
+      elapsed += beat.durationMs / 1000 - td;
+    } else if (td === 0) {
       // concat changes the time base; xfade needs both inputs on the same one.
       graph.push(`${current}[s${i}]concat=n=2:v=1:a=0,settb=1/${FPS}${out}`);
       elapsed += beat.durationMs / 1000;
     } else {
       graph.push(
-        `${current}[s${i}]xfade=transition=${beat.transitionIn}:duration=${td.toFixed(3)}:offset=${(elapsed - td).toFixed(3)}${out}`,
+        `${current}[s${i}]xfade=transition=${xfadeName(beat.transitionIn)}:duration=${td.toFixed(3)}:offset=${(elapsed - td).toFixed(3)}${out}`,
       );
       elapsed += beat.durationMs / 1000 - td;
     }
@@ -192,7 +239,7 @@ export function joinArgs(
     '-hide_banner',
     '-loglevel',
     'error',
-    ...clips.flatMap((c) => ['-i', c]),
+    ...[...clips, ...extra.map(([, c]) => c)].flatMap((c) => ['-i', c]),
     '-filter_complex',
     graph.join(';'),
     '-map',
@@ -211,6 +258,95 @@ export function joinArgs(
     '-y',
     output,
   ];
+}
+
+function xfadeName(t: Beat['transitionIn']): string {
+  return isShaderTransition(t) ? XFADE_FALLBACK[t] : t;
+}
+
+/**
+ * Render the shader transition between two beat clips: the last `frames` frames of
+ * `from` blend into the first `frames` frames of `to`, so both shots keep moving.
+ */
+async function renderShaderClip(options: {
+  readonly renderer: ShaderRenderer;
+  readonly transition: ShaderTransition;
+  readonly from: string;
+  readonly fromDurationMs: number;
+  readonly to: string;
+  readonly frames: number;
+  readonly spec: FormatSpec;
+  readonly dir: string;
+  readonly signal?: AbortSignal;
+}): Promise<string> {
+  const { dir, frames, signal } = options;
+  const run = { ...(signal ? { signal } : {}) };
+  await mkdir(dir, { recursive: true });
+  const quiet = ['-hide_banner', '-loglevel', 'error'];
+  const startMs = options.fromDurationMs - (frames * 1000) / FPS;
+  await runTool(
+    'ffmpeg',
+    [
+      ...quiet,
+      '-ss',
+      sec(startMs),
+      '-i',
+      options.from,
+      '-frames:v',
+      String(frames),
+      '-y',
+      join(dir, 'a-%03d.png'),
+    ],
+    run,
+  );
+  await runTool(
+    'ffmpeg',
+    [...quiet, '-i', options.to, '-frames:v', String(frames), '-y', join(dir, 'b-%03d.png')],
+    run,
+  );
+  const files = await readdir(dir);
+  const pick = (prefix: string) => files.filter((f) => f.startsWith(prefix)).sort();
+  const a = pick('a-');
+  const b = pick('b-');
+  if (!a.length || !b.length) throw new Error('could not extract transition frames');
+  for (let k = 0; k < frames; k++) {
+    signal?.throwIfAborted();
+    await options.renderer.renderFrame({
+      transition: options.transition,
+      from: join(dir, a[Math.min(k, a.length - 1)] ?? ''),
+      to: join(dir, b[Math.min(k, b.length - 1)] ?? ''),
+      progress: progressAt(k, frames),
+      width: options.spec.width,
+      height: options.spec.height,
+      output: join(dir, `t-${String(k + 1).padStart(3, '0')}.png`),
+    });
+  }
+  const output = `${dir}.mp4`;
+  await runTool(
+    'ffmpeg',
+    [
+      ...quiet,
+      '-framerate',
+      String(FPS),
+      '-i',
+      join(dir, 't-%03d.png'),
+      '-frames:v',
+      String(frames),
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '18',
+      '-pix_fmt',
+      'yuv420p',
+      '-an',
+      '-y',
+      output,
+    ],
+    run,
+  );
+  return output;
 }
 
 /** Render every requested format. Files are written under <runDir>/video/. */
@@ -237,6 +373,13 @@ export async function composeVideos(request: ComposeRequest): Promise<ComposedVi
   const outDir = join(runDir, 'video');
   await mkdir(outDir, { recursive: true });
   const renderer = new OverlayRenderer();
+  const shaders = new ShaderRenderer();
+  const shaderBeats = beats.flatMap((b, i) =>
+    isShaderTransition(b.transitionIn) && transitionFrames(beats, i) > 0 ? [i] : [],
+  );
+  const styles = [
+    ...new Set(shaderBeats.map((i) => beats[i]?.transitionIn ?? 'cut')),
+  ] as ShaderTransition[];
   const results: ComposedVideo[] = [];
   try {
     for (const format of request.formats) {
@@ -272,6 +415,10 @@ export async function composeVideos(request: ComposeRequest): Promise<ComposedVi
               ? stills.get(beat.visual.path)
               : undefined;
         const output = join(work, `beat-${n}.mp4`);
+        const captionWindow = {
+          from: transitionSeconds(beats, i),
+          to: beat.durationMs / 1000 - transitionSeconds(beats, i + 1),
+        };
         log.debug('rendering beat', { format, beat: beat.id });
         await runTool(
           'ffmpeg',
@@ -283,18 +430,77 @@ export async function composeVideos(request: ComposeRequest): Promise<ComposedVi
             output,
             ...(source ? { source } : {}),
             ...(card ? { card } : {}),
-            ...(caption ? { caption } : {}),
+            ...(caption ? { caption, captionWindow } : {}),
           }),
           request.signal ? { signal: request.signal } : {},
         );
         clips.push(output);
       }
 
+      const shaderClips = new Map<number, string>();
+      let transitions: TransitionReport = {
+        shader: 0,
+        path: 'none',
+        detail: 'No shader transitions.',
+      };
+      if (shaderBeats.length) {
+        const fallback = `${styles.map((t) => `${t} → xfade ${XFADE_FALLBACK[t]}`).join(', ')}`;
+        let reason = 'WebGL is not available here';
+        if (request.webgl === false) reason = 'WebGL rendering was turned off';
+        else if (await shaders.available()) {
+          try {
+            for (const i of shaderBeats) {
+              const beat = beats[i];
+              const prev = beats[i - 1];
+              const from = clips[i - 1];
+              const to = clips[i];
+              if (!beat || !prev || !from || !to || !isShaderTransition(beat.transitionIn))
+                continue;
+              log.debug('rendering shader transition', {
+                format,
+                beat: beat.id,
+                transition: beat.transitionIn,
+              });
+              shaderClips.set(
+                i,
+                await renderShaderClip({
+                  renderer: shaders,
+                  transition: beat.transitionIn,
+                  from,
+                  fromDurationMs: prev.durationMs,
+                  to,
+                  frames: transitionFrames(beats, i),
+                  spec,
+                  dir: join(work, `transition-${String(i + 1).padStart(2, '0')}`),
+                  ...(request.signal ? { signal: request.signal } : {}),
+                }),
+              );
+            }
+          } catch (error) {
+            request.signal?.throwIfAborted();
+            shaderClips.clear();
+            reason = `WebGL rendering failed (${error instanceof Error ? error.message.slice(0, 160) : 'unknown error'})`;
+            log.warn('shader transitions failed; using xfade', { format, reason });
+          }
+        }
+        transitions = shaderClips.size
+          ? {
+              shader: shaderBeats.length,
+              path: 'webgl',
+              detail: `${shaderBeats.length} shader transition(s) (${styles.join(', ')}) rendered with WebGL (SwiftShader).`,
+            }
+          : {
+              shader: shaderBeats.length,
+              path: 'xfade',
+              detail: `${reason}: ${shaderBeats.length} shader transition(s) used the FFmpeg fallback (${fallback}).`,
+            };
+      }
+
       const final = join(outDir, `demo-${format}.mp4`);
       const partial = join(work, `joined.mp4`);
       await runTool(
         'ffmpeg',
-        joinArgs(beats, clips, partial),
+        joinArgs(beats, clips, partial, shaderClips),
         request.signal ? { signal: request.signal } : {},
       );
       await rename(partial, final); // only complete files appear under video/
@@ -323,11 +529,13 @@ export async function composeVideos(request: ComposeRequest): Promise<ComposedVi
         width: spec.width,
         height: spec.height,
         expectedDurationMs: expected,
+        transitions,
       });
       log.info('composed video', { format, durationMs: expected });
     }
   } finally {
     await renderer.close();
+    await shaders.close();
   }
   return results;
 }

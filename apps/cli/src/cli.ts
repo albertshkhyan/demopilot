@@ -4,9 +4,11 @@ import { Command, CommanderError, InvalidArgumentError, Option } from 'commander
 import {
   AiProviderIdSchema,
   RunManifestSchema,
+  TransitionSchema,
   ViewportSchema,
   type AiProviderId,
   type ExecutionPlan,
+  type Transition,
   type Viewport,
 } from '@demopilot/contracts';
 import {
@@ -93,6 +95,8 @@ interface ComposeCliOptions {
   format: 'landscape' | 'vertical' | 'both';
   storyboard?: string;
   features?: string;
+  transitions: Transition;
+  webgl: boolean;
   out: string;
   json?: boolean;
 }
@@ -449,6 +453,18 @@ export async function runCli(
         .default('both'),
     )
     .option('--storyboard <file>', 'use an edited storyboard.json instead of generating one')
+    .addOption(
+      new Option(
+        '--transitions <style>',
+        'style of the earned transitions in a generated storyboard; noise-dissolve, zoom-warp and lens are WebGL shaders',
+      )
+        .choices(TransitionSchema.options)
+        .default('fade'),
+    )
+    .option(
+      '--no-webgl',
+      'render shader transitions with the FFmpeg xfade fallback instead of WebGL',
+    )
     .option(
       '--features <file>',
       'features.json from "demopilot features" for captions and the promise (default: <out>/features.json when it matches)',
@@ -494,8 +510,15 @@ export async function runCli(
           io.err(`Using ${displayPath(join(outRoot, 'features.json'))} for captions.`);
         }
       }
+      if (o.storyboard !== undefined && o.transitions !== 'fade') {
+        io.err(
+          '--transitions applies to generated storyboards; your storyboard file is used as is.',
+        );
+      }
       const result = await composeRun({
         runDir,
+        transition: o.transitions,
+        webgl: o.webgl,
         formats: o.format === 'both' ? ['landscape', 'vertical'] : [o.format],
         toolVersion: VERSION,
         log: makeLogger(),
