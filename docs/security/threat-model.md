@@ -18,31 +18,35 @@ DemoPilot's core job is to **run software it did not write** and record it. This
 
 ## Controls (implemented in v0.1)
 
-| Threat                                          | Control                                                                                 | Where                                 |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------- |
-| Code runs without the user's consent            | Static analysis only. Explicit approval of a displayed plan. Non-TTY requires `--yes`.  | `core/capture-run.ts`, CLI            |
-| Plan swapped after review                       | sha256 `planId` over canonical plan content. `--expect-plan-id` enforcement.            | `core/plan.ts`                        |
-| Shell injection via script names/args           | `spawn` with `shell:false`. Argv fixed to `<pm> run <script>`. Script names validated.  | `core/process.ts`, `core/plan.ts`     |
-| Secrets leaking into the launched app           | Environment allowlist (PATH, HOME, locale, …). Everything else withheld.                | `core/env.ts`                         |
-| Runaway or orphaned processes                   | Own process group. Startup/capture timeouts. SIGTERM→SIGKILL. Exit hook.                | `core/process.ts`                     |
-| Recording a different app on a busy port        | Refuse if the port is already in use. Refuse a `--port` that conflicts with the script. | `core/capture-run.ts`, `core/plan.ts` |
-| Browser exfiltration / tracking                 | Non-loopback requests aborted by default. Service workers blocked. Downloads refused.   | `recorder/`                           |
-| Symlink / oversized file tricks during analysis | `lstat`, no symlink following, 1 MiB read limit, bounded directory walk.                | `project-analyzer/fs-utils.ts`        |
-| Reading project secrets                         | Sensitive files detected by name only. Contents never read.                             | `project-analyzer/sensitive.ts`       |
-| Secrets in logs/app output                      | Pattern-based redaction of all log records and app output. Home directory masked.       | `logger/redact.ts`                    |
-| Running on the wrong directory                  | Refuses `/` and the home directory.                                                     | `core/capture-run.ts`                 |
-| Secrets committed to this repository            | `pnpm scan:secrets` in CI. `.gitignore` for env files and outputs.                      | `scripts/scan-secrets.mjs`            |
+| Threat                                               | Control                                                                                                             | Where                                 |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Code runs without the user's consent                 | Static analysis only. Explicit approval of a displayed plan. Non-TTY requires `--yes`.                              | `core/capture-run.ts`, CLI            |
+| Plan swapped after review                            | sha256 `planId` over canonical plan content. `--expect-plan-id` enforcement.                                        | `core/plan.ts`                        |
+| Shell injection via script names/args                | `spawn` with `shell:false`. Argv fixed to `<pm> run <script>`. Script names validated.                              | `core/process.ts`, `core/plan.ts`     |
+| Secrets leaking into the launched app                | Environment allowlist (PATH, HOME, locale, …). Everything else withheld.                                            | `core/env.ts`                         |
+| Runaway or orphaned processes                        | Own process group. Startup/capture timeouts. SIGTERM→SIGKILL. Exit hook.                                            | `core/process.ts`                     |
+| Recording a different app on a busy port             | Refuse if the port is already in use. Refuse a `--port` that conflicts with the script.                             | `core/capture-run.ts`, `core/plan.ts` |
+| Browser exfiltration / tracking                      | Non-loopback requests aborted by default. Service workers blocked. Downloads refused.                               | `recorder/`                           |
+| Symlink / oversized file tricks during analysis      | `lstat`, no symlink following, 1 MiB read limit, bounded directory walk.                                            | `project-analyzer/fs-utils.ts`        |
+| Reading project secrets                              | Sensitive files detected by name only. Contents never read.                                                         | `project-analyzer/sensitive.ts`       |
+| Secrets in logs/app output                           | Pattern-based redaction of all log records and app output. Home directory masked.                                   | `logger/redact.ts`                    |
+| Untrusted code reading/modifying host files (opt-in) | `--isolation container`: project copied, not mounted. Read-only root fs. Writable volume only inside the container. | `core/sandbox/`, `core/launcher.ts`   |
+| Project secrets reaching the code (opt-in)           | Sensitive files, `.git` and `node_modules` excluded from the copy. No host env in the container.                    | `core/sandbox/tar.ts`                 |
+| Privilege escalation / resource exhaustion (opt-in)  | Non-root uid 1000, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/PID limits, digest-pinned image                | `core/sandbox/docker.ts`              |
+| Running on the wrong directory                       | Refuses `/` and the home directory.                                                                                 | `core/capture-run.ts`                 |
+| Secrets committed to this repository                 | `pnpm scan:secrets` in CI. `.gitignore` for env files and outputs.                                                  | `scripts/scan-secrets.mjs`            |
 
 ## Known gaps (not yet mitigated)
 
-1. **No sandbox.** The approved script runs as the user with full filesystem and network access. _Planned:_ rootless container (Docker/Podman) with a read-only project mount, a writable temp overlay, no host credentials, and an egress policy. Until then, **only run trusted projects**.
-2. **No resource limits** (CPU, memory, disk, process count).
-3. **Launched-process network is unrestricted.** Only the browser is restricted.
-4. **Pixels are not redacted.** Anything the app renders is recorded.
-5. **Redaction is heuristic.** Unknown secret formats pass through.
-6. **SIGKILL of DemoPilot** can orphan the launched process group.
-7. **Package-manager behaviour**: `npm run` runs `pre<script>`/`post<script>` hooks. The plan lists them as risks, and they are covered by the plan id. Other package-manager features (e.g. `.npmrc` settings, Yarn plugins) can still change what runs and are not analyzed.
-8. **Prompt injection** is not relevant yet (no AI stages). The design is in [ai-agent.md](../architecture/ai-agent.md).
+1. **Host mode (the default) has no sandbox.** The approved script runs as the user. Use `--isolation container` for untrusted projects. Making the container the default is under consideration once it is proven on more projects.
+2. **No resource limits in host mode.** In container mode there is no disk quota beyond Docker's own storage.
+3. **Network egress is unrestricted** in both modes. In the container this is needed for dependency installs. _Planned:_ an install-only network phase followed by an egress-blocked run phase, which needs a different way to expose the app port (published ports do not work on `--internal` networks).
+4. **Container escapes.** Docker shares the host kernel. Rootless Docker/Podman or gVisor would strengthen this.
+5. **Pixels are not redacted.** Anything the app renders is recorded.
+6. **Redaction is heuristic.** Unknown secret formats pass through.
+7. **SIGKILL of DemoPilot** can orphan the launched process group (host) or container. Containers carry the label `dev.demopilot.run` for manual cleanup: `docker rm -f -v $(docker ps -aq --filter label=dev.demopilot.run)`.
+8. **Package-manager behaviour**: `npm run` runs `pre<script>`/`post<script>` hooks. The plan lists them as risks, and they are covered by the plan id. Other package-manager features (e.g. `.npmrc` settings, Yarn plugins) can still change what runs and are not analyzed.
+9. **Prompt injection** is not relevant yet (no AI stages). The design is in [ai-agent.md](../architecture/ai-agent.md).
 
 ## Rules for contributors
 

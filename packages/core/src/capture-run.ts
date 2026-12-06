@@ -7,11 +7,12 @@ import type { ExecutionPlan, ProjectAnalysis, RunManifest } from '@demopilot/con
 import type { Logger } from '@demopilot/logger';
 import { analyzeProject, displayPath } from '@demopilot/project-analyzer';
 import { createRunId, runsDir, writeJsonAtomic } from './artifacts.js';
-import { buildChildEnv } from './env.js';
 import { DemoPilotError } from './errors.js';
 import { isPortInUse, waitForUrl } from './network.js';
 import { buildExecutionPlan, getStep, type PlanOptions } from './plan.js';
-import { findExecutable, startProcess, type ProcessHandle } from './process.js';
+import { createLauncher, type Launcher } from './launcher.js';
+import { findExecutable } from './process.js';
+import { getDockerStatus } from './sandbox/docker.js';
 import type { CaptureResult, Recorder } from './recorder.js';
 import { RunTracker } from './run-tracker.js';
 
@@ -57,8 +58,8 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
   await mkdir(runDir, { recursive: true });
   await tracker.persist();
 
-  let handle: ProcessHandle | undefined;
-  const onAbort = (): void => void handle?.stop();
+  let app: Launcher | undefined;
+  const onAbort = (): void => void app?.stop(0);
   options.signal?.addEventListener('abort', onAbort, { once: true });
   const throwIfAborted = (): void => {
     if (options.signal?.aborted) throw new DemoPilotError('APPROVAL_REJECTED', 'Run cancelled.');
@@ -104,7 +105,16 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
       async () => {
         const built = buildExecutionPlan(analysis, { ...options.planOptions, now });
         const launch = getStep(built, 'run-script');
-        const executable = launch.argv[0] ?? '';
+        if (built.isolation.mode === 'container') {
+          const dockerStatus = await getDockerStatus();
+          if (!dockerStatus.available) {
+            throw new DemoPilotError(
+              'SANDBOX_UNAVAILABLE',
+              `Container isolation needs Docker: ${dockerStatus.reason ?? 'unavailable'}. Start Docker or use --isolation host.`,
+            );
+          }
+        }
+        const executable = built.isolation.mode === 'container' ? 'docker' : (launch.argv[0] ?? '');
         if (!(await findExecutable(executable))) {
           throw new DemoPilotError(
             'EXECUTABLE_NOT_FOUND',
@@ -125,7 +135,7 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
         return built;
       },
       (p) =>
-        `plan ${p.planId.slice(0, 12)}; ${getStep(p, 'run-script').argv.join(' ')} on ${getStep(p, 'capture').baseUrl}`,
+        `plan ${p.planId.slice(0, 12)}; ${getStep(p, 'run-script').argv.join(' ')} (${p.isolation.mode}) on ${getStep(p, 'capture').baseUrl}`,
     );
 
     if (options.expectedPlanId !== undefined && options.expectedPlanId !== plan.planId) {
@@ -142,7 +152,6 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
     }
     throwIfAborted();
 
-    const launchStep = getStep(plan, 'run-script');
     const waitStep = getStep(plan, 'wait-for-url');
     const captureStep = getStep(plan, 'capture');
     const terminateStep = getStep(plan, 'terminate');
@@ -153,13 +162,9 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
       await tracker.stage(
         'launch',
         async () => {
-          handle = startProcess({
-            argv: launchStep.argv,
-            cwd: projectRoot,
-            env: buildChildEnv(launchStep.env),
-            output: appLog,
-          });
-          const started = handle;
+          app = createLauncher({ plan, projectRoot, runId, appLog, log });
+          const started = app;
+          await started.start();
           const status = await waitForUrl(waitStep.url, {
             timeoutMs: waitStep.timeoutMs,
             checkAbort: () =>
@@ -169,9 +174,9 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
                   ? undefined
                   : `The launched process exited before ${waitStep.url} responded. See app.log.`,
           });
-          return { pid: started.pid, status };
+          return { where: started.describe(), status };
         },
-        (r) => `pid ${r.pid}; ${waitStep.url} answered HTTP ${r.status}`,
+        (r) => `${r.where}; ${waitStep.url} answered HTTP ${r.status}`,
       );
 
       const capture = await tracker.stage(
@@ -201,15 +206,15 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
         (n) => `${n} media artifact(s) recorded in run-manifest.json`,
       );
 
-      if (handle) await stopAndLog(handle, terminateStep.graceMs, log);
-      handle = undefined;
+      await app?.stop(terminateStep.graceMs);
+      app = undefined;
       appLog.end();
       await finished(appLog);
       await tracker.addArtifact('app-log', appLogPath);
       await tracker.finish('succeeded');
       return { runDir, manifest: tracker.manifest, capture };
     } finally {
-      if (handle) await stopAndLog(handle, terminateStep.graceMs, log);
+      await app?.stop(terminateStep.graceMs);
       if (!appLog.writableEnded) appLog.end();
     }
   } catch (error) {
@@ -219,11 +224,6 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
   } finally {
     options.signal?.removeEventListener('abort', onAbort);
   }
-}
-
-async function stopAndLog(handle: ProcessHandle, graceMs: number, log: Logger): Promise<void> {
-  const info = await handle.stop(graceMs);
-  log.info('launched process stopped', { pid: handle.pid, code: info.code, signal: info.signal });
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {

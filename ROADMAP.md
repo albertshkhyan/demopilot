@@ -10,7 +10,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ CI (lint, format, type-check, build, tests incl. real browser e2e, secret scan)
 - ✅ ADRs, contribution guides, AGENTS.md / CLAUDE.md
 - ✅ Public repository, topics, private vulnerability reporting enabled
-- 🗓 Branch protection / required CI checks on `main`
+- ✅ Branch protection: required CI checks, PRs required, linear history
 
 ## Phase 1 — Project Intelligence 🚧
 
@@ -28,8 +28,9 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Controlled launch: no shell, allowlisted env, startup timeout, process-group termination
 - ✅ Port-in-use guard (avoid recording the wrong app)
 - ✅ Playwright capture: screenshots and video of given routes, external requests blocked
-- 🗓 Sandboxed launch (container/VM) with filesystem and network restrictions (**top priority before running untrusted repos**)
-- 🗓 Resource limits (CPU/memory) for launched processes
+- ✅ Opt-in Docker sandbox (`--isolation container`): copied project, secrets excluded, non-root, no capabilities, read-only root fs, CPU/memory/PID limits, in-container dependency install, verified by an integration test
+- 🚧 Network egress restriction for sandboxed apps (install phase needs network; run phase should not)
+- 🗓 Make the sandbox the default once proven; rootless runtime / gVisor support
 - 🗓 Scripted interaction flows (click, type) defined in config
 - 🗓 Route discovery by crawling same-origin links
 - 🗓 Windows support for launching

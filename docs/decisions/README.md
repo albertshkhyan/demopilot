@@ -11,3 +11,4 @@ Short records of significant decisions: context, decision, consequences. New ADR
 | [0005](0005-video-composition-deferred.md)    | Video composition: FFmpeg baseline, Remotion optional             | Accepted |
 | [0006](0006-untrusted-execution-model.md)     | Untrusted execution model                                         | Accepted |
 | [0007](0007-versioning-and-releases.md)       | Versioning and releases                                           | Accepted |
+| [0008](0008-container-sandbox.md)             | Opt-in Docker container sandbox                                   | Accepted |

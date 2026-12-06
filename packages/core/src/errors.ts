@@ -11,7 +11,9 @@ export type DemoPilotErrorCode =
   | 'PROCESS_EXITED'
   | 'STARTUP_TIMEOUT'
   | 'CAPTURE_FAILED'
-  | 'UNSUPPORTED_PLATFORM';
+  | 'UNSUPPORTED_PLATFORM'
+  | 'SANDBOX_UNAVAILABLE'
+  | 'SANDBOX_FAILED';
 
 /** Predictable, user-facing error with a stable machine-readable code. */
 export class DemoPilotError extends Error {

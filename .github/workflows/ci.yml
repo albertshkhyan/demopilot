@@ -47,12 +47,15 @@ jobs:
       - run: node apps/cli/dist/index.js doctor
 
       - run: pnpm test
+        env:
+          DEMOPILOT_REQUIRE_DOCKER: '1' # the sandbox integration test must run, never skip
 
       - name: Smoke test — capture the example app through the real CLI
         if: matrix.node == 22
         run: |
           node apps/cli/dist/index.js analyze examples/web-demo
           node apps/cli/dist/index.js capture examples/web-demo --route / --route /app --yes
+          node apps/cli/dist/index.js capture examples/web-demo --route /app --isolation container --yes
           node apps/cli/dist/index.js status
 
       - name: Upload smoke-test artifacts

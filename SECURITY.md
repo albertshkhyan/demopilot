@@ -29,11 +29,14 @@ DemoPilot **executes code from the projects it analyzes**. Read the full [threat
 - Logs and app output are redacted for known credential formats, and the home directory is masked.
 - Sensitive files (`.env`, keys, …) are detected by name and never read.
 
+- **Opt-in container sandbox** (`--isolation container`, Docker): the project is copied in (no bind mounts), with sensitive files, `node_modules` and VCS data excluded. It runs as a non-root user (uid 1000) with all capabilities dropped, `no-new-privileges`, a read-only root filesystem, memory/CPU/PID limits, and no host environment variables, on a digest-pinned image. The container and its volume are removed after the run. These properties are verified by an integration test that runs inside the container in CI.
+
 **What DemoPilot does NOT do (yet)**
 
-- ❌ **No sandbox.** The launched script runs as your user, with full access to your files and network. **Only run projects you trust.**
-- ❌ No CPU/memory limits on launched processes.
-- ❌ No network restriction for the launched process (only for the browser).
+- ❌ **No isolation by default.** Without `--isolation container`, the launched script runs as your user, with full access to your files and network. **Only run trusted projects on the host.**
+- ❌ No network egress restriction, either on the host or in the container. Sandboxed code can reach the internet and your local network.
+- ❌ No CPU/memory limits in host mode.
+- ❌ The container sandbox is only as strong as Docker and your kernel. It is not a defence against container-escape exploits.
 - ❌ Redaction is pattern-based and best-effort. Screenshots and video are not redacted: if the app displays a secret, it will be recorded.
 - ❌ If DemoPilot is killed with SIGKILL, the launched process group may survive. Stop it manually.
 - ❌ Windows launching is unsupported.

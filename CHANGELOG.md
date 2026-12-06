@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `--isolation container` for `plan`/`capture`: runs the project in a hardened Docker container. The project is copied in through a built-in tar writer that excludes sensitive files, `node_modules` and VCS data. The container runs as a non-root user with all capabilities dropped, `no-new-privileges`, a read-only root filesystem and memory/CPU/PID limits on a digest-pinned `node:22-bookworm-slim` image. Dependencies are installed inside it, and a loopback forwarder (IPv4/IPv6) exposes dev servers bound to `localhost`. The container is removed after the run.
+- New plan steps `prepare-sandbox` and `install-dependencies`, and a top-level `isolation` field in execution plans.
+- `doctor` reports Docker availability.
+
 ## [0.1.0] — 2026-12-06 (not published to npm)
 
 ### Added

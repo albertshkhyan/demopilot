@@ -60,6 +60,15 @@ sequenceDiagram
 
 Every transition is persisted to `run-manifest.json` immediately, so `demopilot status` can follow a run from another terminal.
 
+## Isolation
+
+`core/src/launcher.ts` hides where the project runs:
+
+- **HostLauncher**: `startProcess` with no shell, allowlisted env, and process-group kill. No isolation.
+- **ContainerLauncher** (`--isolation container`): `core/src/sandbox/` pulls a digest-pinned image, creates a hardened container (non-root, `--cap-drop ALL`, read-only root fs, limits, labelled `dev.demopilot.run`), streams the project in as a tar built by DemoPilot (exclusions applied, ownership set to the container user, no host xattrs), installs dependencies, runs the script through `docker exec`, and starts a small in-container TCP forwarder so servers bound to `localhost`/`::1` are reachable through the published port. Stopping removes the container and its volume.
+
+See [ADR-0008](docs/decisions/0008-container-sandbox.md).
+
 ## Contracts
 
 All persisted artifacts are validated with Zod schemas in `packages/contracts`:

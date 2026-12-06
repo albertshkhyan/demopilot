@@ -191,7 +191,47 @@ export const TerminateStepSchema = z.object({
   graceMs: z.number().int().nonnegative(),
 });
 
+/** Container sandbox: the project is copied (not mounted) into a hardened container. */
+export const ContainerIsolationSchema = z.object({
+  mode: z.literal('container'),
+  runtime: z.literal('docker'),
+  /** Image pinned by digest. */
+  image: z.string().regex(/@sha256:[a-f0-9]{64}$/),
+  limits: z.object({
+    memoryMb: z.number().int().min(256).max(65_536),
+    cpus: z.number().min(0.25).max(64),
+    pids: z.number().int().min(32).max(32_768),
+  }),
+  /** "bridge": outbound network allowed (needed to install dependencies). */
+  network: z.literal('bridge'),
+  /** Paths left out of the copy (relative patterns), e.g. node_modules, .git, .env files. */
+  excluded: z.array(z.string()),
+});
+export const IsolationSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('host') }),
+  ContainerIsolationSchema,
+]);
+export type Isolation = z.infer<typeof IsolationSchema>;
+export type ContainerIsolation = z.infer<typeof ContainerIsolationSchema>;
+
+export const PrepareSandboxStepSchema = z.object({
+  kind: z.literal('prepare-sandbox'),
+  id: z.string(),
+  description: z.string(),
+});
+
+export const InstallDependenciesStepSchema = z.object({
+  kind: z.literal('install-dependencies'),
+  id: z.string(),
+  description: z.string(),
+  /** Exact argv executed inside the sandbox. */
+  argv: z.array(z.string()).min(1),
+  timeoutMs: z.number().int().positive(),
+});
+
 export const ExecutionStepSchema = z.discriminatedUnion('kind', [
+  PrepareSandboxStepSchema,
+  InstallDependenciesStepSchema,
   RunScriptStepSchema,
   WaitForUrlStepSchema,
   CaptureStepSchema,
@@ -202,6 +242,8 @@ export type RunScriptStep = z.infer<typeof RunScriptStepSchema>;
 export type WaitForUrlStep = z.infer<typeof WaitForUrlStepSchema>;
 export type CaptureStep = z.infer<typeof CaptureStepSchema>;
 export type TerminateStep = z.infer<typeof TerminateStepSchema>;
+export type PrepareSandboxStep = z.infer<typeof PrepareSandboxStepSchema>;
+export type InstallDependenciesStep = z.infer<typeof InstallDependenciesStepSchema>;
 
 export const ExecutionPlanSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
@@ -209,6 +251,8 @@ export const ExecutionPlanSchema = z.object({
   planId: z.string().regex(/^[a-f0-9]{64}$/),
   generatedAt: z.iso.datetime(),
   projectRoot: z.string(),
+  /** Where the project's code runs. "host" means NO isolation. */
+  isolation: IsolationSchema,
   steps: z.array(ExecutionStepSchema).min(1),
   /** Facts the user must understand before approving, e.g. "This runs arbitrary code from package.json". */
   risks: z.array(z.string()),

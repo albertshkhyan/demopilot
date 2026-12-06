@@ -7,4 +7,4 @@ export {
 } from './detectors.js';
 export { findLaunchCandidates, inferPortFromScript } from './launch.js';
 export { detectPackageManager } from './package-manager.js';
-export { findSensitiveFiles } from './sensitive.js';
+export { findSensitiveFiles, sensitiveFileReason } from './sensitive.js';
