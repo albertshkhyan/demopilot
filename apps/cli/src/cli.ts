@@ -46,6 +46,7 @@ interface GlobalOptions {
 }
 
 interface PlanCliOptions {
+  package?: string;
   script?: string;
   port?: number;
   route: string[];
@@ -103,8 +104,22 @@ function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 
+const PACKAGE_FLAG = '--package <name|path>';
+const PACKAGE_HELP = 'monorepo: the workspace package to use (see "demopilot analyze <root>")';
+
+function analyzeOptions(o: { package?: string }): {
+  toolVersion: string;
+  workspacePackage?: string;
+} {
+  return {
+    toolVersion: VERSION,
+    ...(o.package !== undefined ? { workspacePackage: o.package } : {}),
+  };
+}
+
 function addPlanOptions(cmd: Command): Command {
   return cmd
+    .option(PACKAGE_FLAG, PACKAGE_HELP)
     .option('--script <name>', 'package.json script to launch (default: best launch candidate)')
     .option('--port <number>', 'port the app listens on (default: inferred)', parsePort)
     .option('--route <path>', 'route to capture; repeatable (default: /)', collect, [] as string[])
@@ -230,15 +245,18 @@ export async function runCli(
     .option('--out <dir>', 'output directory', DEFAULT_OUT)
     .option('--json', 'print the analysis JSON to stdout')
     .option('--no-write', 'do not write project-analysis.json')
-    .action(async (dir: string, o: { out: string; json?: boolean; write: boolean }) => {
-      const analysis = await analyzeProject(cwdPath(dir), { toolVersion: VERSION });
-      io.out(o.json ? JSON.stringify(analysis, null, 2) : formatAnalysis(analysis));
-      if (o.write) {
-        const path = join(cwdPath(o.out), 'project-analysis.json');
-        await writeJsonAtomic(path, analysis);
-        io.err(`Wrote ${displayPath(path)}`);
-      }
-    });
+    .option(PACKAGE_FLAG, PACKAGE_HELP)
+    .action(
+      async (dir: string, o: { out: string; json?: boolean; write: boolean; package?: string }) => {
+        const analysis = await analyzeProject(cwdPath(dir), analyzeOptions(o));
+        io.out(o.json ? JSON.stringify(analysis, null, 2) : formatAnalysis(analysis));
+        if (o.write) {
+          const path = join(cwdPath(o.out), 'project-analysis.json');
+          await writeJsonAtomic(path, analysis);
+          io.err(`Wrote ${displayPath(path)}`);
+        }
+      },
+    );
 
   addPlanOptions(
     program
@@ -246,7 +264,7 @@ export async function runCli(
       .description('build the execution plan for review (executes nothing)')
       .argument('<dir>', 'project directory'),
   ).action(async (dir: string, o: PlanCliOptions, cmd: Command) => {
-    const analysis = await analyzeProject(cwdPath(dir), { toolVersion: VERSION });
+    const analysis = await analyzeProject(cwdPath(dir), analyzeOptions(o));
     const plan = buildExecutionPlan(
       analysis,
       await resolvePlanOptions(cwdPath(dir), o, cmd, io, cwdPath),
@@ -286,6 +304,7 @@ export async function runCli(
           projectDir: cwdPath(dir),
           outputRoot: cwdPath(o.out),
           toolVersion: VERSION,
+          ...(o.package !== undefined ? { workspacePackage: o.package } : {}),
           planOptions,
           recorder,
           log,

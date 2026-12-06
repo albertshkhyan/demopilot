@@ -259,6 +259,29 @@ describe('buildExecutionPlan with route discovery', () => {
   });
 });
 
+describe('buildExecutionPlan for a monorepo package', () => {
+  it('runs the script in the package directory, and the cwd is part of the plan id', () => {
+    const root = buildExecutionPlan(analysis(), { now });
+    const pkg = buildExecutionPlan(
+      analysis({ project: { root: '~/app', hasPackageJson: true, workspacePackage: 'apps/web' } }),
+      { now },
+    );
+    expect(getStep(root, 'run-script').cwd).toBe('.');
+    expect(getStep(pkg, 'run-script')).toMatchObject({
+      cwd: 'apps/web',
+      description: 'Start the project with "pnpm run dev" in apps/web',
+    });
+    expect(pkg.planId).not.toBe(root.planId);
+    const sandboxed = buildExecutionPlan(
+      analysis({ project: { root: '~/app', hasPackageJson: true, workspacePackage: 'apps/web' } }),
+      { now, isolation: 'container' },
+    );
+    expect(getStep(sandboxed, 'run-script').description).toBe(
+      'Start the project with "corepack pnpm run dev" in apps/web inside the sandbox',
+    );
+  });
+});
+
 describe('canonicalJson', () => {
   it('sorts keys recursively', () => {
     expect(canonicalJson({ b: 1, a: { d: [2, { z: 1, y: 2 }], c: undefined } })).toBe(

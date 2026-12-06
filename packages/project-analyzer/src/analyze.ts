@@ -8,6 +8,11 @@ import { findLaunchCandidates } from './launch.js';
 import { optional, parsePackageJson, type PackageJsonInfo } from './package-json.js';
 import { detectPackageManager } from './package-manager.js';
 import { findSensitiveFiles } from './sensitive.js';
+import {
+  findWorkspacePackages,
+  parsePnpmWorkspaceYaml,
+  selectWorkspacePackage,
+} from './workspace.js';
 
 export class AnalysisError extends Error {
   constructor(message: string) {
@@ -20,6 +25,11 @@ export interface AnalyzeOptions {
   /** DemoPilot version recorded in the report. */
   readonly toolVersion: string;
   readonly now?: () => Date;
+  /**
+   * Analyze one package of a monorepo (name or workspace-relative path). The directory
+   * passed to analyzeProject must be the workspace root; the package must be listed by it.
+   */
+  readonly workspacePackage?: string;
 }
 
 /** Root-level files that tell us something about the project. Names only; contents are not read. */
@@ -45,6 +55,9 @@ export async function analyzeProject(
   const root = resolve(projectDir);
   if (!isAbsolute(root) || !(await isDirectory(root))) {
     throw new AnalysisError(`Not a directory: ${displayPath(root)}`);
+  }
+  if (options.workspacePackage !== undefined) {
+    return analyzeWorkspacePackage(root, options.workspacePackage, options);
   }
 
   const warnings: string[] = [];
@@ -88,9 +101,29 @@ export async function analyzeProject(
       'Dependencies are not installed (no node_modules). DemoPilot never installs dependencies automatically.',
     );
   }
+  let workspace: ProjectAnalysis['workspace'];
   if (isWorkspaceRoot) {
+    const yaml = rootFiles.has('pnpm-workspace.yaml')
+      ? await readRegularFile(join(root, 'pnpm-workspace.yaml')).catch(() => undefined)
+      : undefined;
+    const patterns =
+      yaml !== undefined ? parsePnpmWorkspaceYaml(yaml) : [...(pkg?.workspacePatterns ?? [])];
+    if (patterns.length === 0) {
+      warnings.push(
+        'No workspace package patterns could be read (only the "packages:" list form is supported).',
+      );
+    }
+    const packages = await findWorkspacePackages(root, patterns);
+    workspace = {
+      source: yaml !== undefined ? 'pnpm-workspace.yaml' : 'package.json',
+      patterns,
+      packages,
+    };
+    const launchable = packages.filter((p) => p.launchScripts.length > 0);
     warnings.push(
-      'This is a monorepo/workspace root. Point DemoPilot at a specific app package for launching.',
+      launchable.length > 0
+        ? `This is a monorepo/workspace root with ${packages.length} package(s). Choose one to launch with --package, e.g. --package ${launchable[0]?.path ?? ''}.`
+        : `This is a monorepo/workspace root with ${packages.length} package(s), none with a launch script.`,
     );
   }
   if (Object.keys(scripts).length === 0 && pkg) warnings.push('package.json defines no scripts.');
@@ -122,10 +155,59 @@ export async function analyzeProject(
     launchCandidates: findLaunchCandidates(scripts, frameworks),
     dependencies: { runtime: runtimeCount, dev: devCount, installed },
     environment: { ...optional('nodeEngine', pkg?.nodeEngine), isWorkspaceRoot },
+    ...(workspace ? { workspace } : {}),
     configFiles: [...rootFiles].filter((f) => KNOWN_CONFIG_FILE.test(f)).sort(),
     sensitiveFiles: sensitive.files,
     warnings,
   };
   // Validate our own output: a contract violation here is a DemoPilot bug.
   return ProjectAnalysisSchema.parse(analysis);
+}
+
+/**
+ * Analysis of one monorepo package. Frameworks, scripts and launch candidates come from
+ * the package; the package manager, install state and sensitive files from the workspace
+ * root (which is what gets copied into a sandbox and where dependencies are installed).
+ */
+async function analyzeWorkspacePackage(
+  root: string,
+  selector: string,
+  options: AnalyzeOptions,
+): Promise<ProjectAnalysis> {
+  const rootOptions: AnalyzeOptions = {
+    toolVersion: options.toolVersion,
+    ...(options.now ? { now: options.now } : {}),
+  };
+  const rootAnalysis = await analyzeProject(root, rootOptions);
+  if (!rootAnalysis.workspace) {
+    throw new AnalysisError(
+      `${displayPath(root)} is not a monorepo/workspace root, so --package cannot be used.`,
+    );
+  }
+  const selected = selectWorkspacePackage(rootAnalysis.workspace.packages, selector);
+  if (!selected) {
+    const available =
+      rootAnalysis.workspace.packages.map((p) => p.name ?? p.path).join(', ') || 'none';
+    throw new AnalysisError(`No workspace package "${selector}". Available: ${available}.`);
+  }
+  const pkgAnalysis = await analyzeProject(join(root, selected.path), rootOptions);
+  const installed = pkgAnalysis.dependencies.installed || rootAnalysis.dependencies.installed;
+  return ProjectAnalysisSchema.parse({
+    ...pkgAnalysis,
+    project: {
+      ...pkgAnalysis.project,
+      root: rootAnalysis.project.root,
+      workspacePackage: selected.path,
+    },
+    packageManager: rootAnalysis.packageManager,
+    dependencies: { ...pkgAnalysis.dependencies, installed },
+    environment: { ...pkgAnalysis.environment, isWorkspaceRoot: false },
+    sensitiveFiles: rootAnalysis.sensitiveFiles,
+    warnings: [
+      `Analyzing workspace package ${selected.path}${selected.name ? ` (${selected.name})` : ''}; scripts run in that directory.`,
+      ...pkgAnalysis.warnings.filter(
+        (w) => !(installed && w.startsWith('Dependencies are not installed')),
+      ),
+    ],
+  });
 }

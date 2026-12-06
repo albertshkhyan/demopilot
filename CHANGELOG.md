@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `demopilot.config.json`: script, port, routes, viewport, video, startup timeout and **interaction flows** (click, hover, type, press, wait, waitFor, scroll, goto, screenshot). Strictly validated. Security settings are rejected (command-line only). `--config <path>` and `--no-config` added.
 - Route discovery: `--discover-routes [max]`, `--discover-depth <n>` and a config `discover` field. The new **exploration** stage crawls same-origin links breadth-first (logout/delete-like links and downloads are never followed) and writes `discovered-routes.json`. The discovered routes are then recorded.
 - The example app ships a config with a flow that posts an update and ships a task.
+- Monorepo awareness: `analyze` on a workspace root lists its packages (from `pnpm-workspace.yaml` or `package.json` `workspaces`, with `*`, `**` and `!` patterns) with their frameworks and launch scripts. `--package <name|path>` on `analyze`, `plan` and `capture` targets one listed package. Its script runs in the package directory (on the host or inside the container), using the root's package manager and install. The plan's `run-script` step now records that directory in `cwd`.
 
 ## [0.1.0] — 2026-12-06 (not published to npm)
 

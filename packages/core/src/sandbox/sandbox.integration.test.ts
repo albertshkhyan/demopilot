@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@demopilot/logger';
-import { makeProject } from '../../../../tests/helpers/fixtures.js';
+import { NPM_MONOREPO_FILES, makeProject } from '../../../../tests/helpers/fixtures.js';
 import { runCapture } from '../capture-run.js';
 import type { Recorder } from '../recorder.js';
 import { CONTAINER_LABEL, docker, getDockerStatus } from './docker.js';
@@ -102,6 +102,34 @@ describe.skipIf(!dockerStatus.available)('container sandbox (requires Docker)', 
       expect(appLog).toContain('not copied: certs/dev.key');
     } finally {
       delete process.env['DEMOPILOT_TEST_HOST_SECRET'];
+      await project.cleanup();
+    }
+  }, 300_000);
+
+  it('runs a monorepo package in its own directory inside the container', async () => {
+    const project = await makeProject(NPM_MONOREPO_FILES);
+    let title = '';
+    const recorder: Recorder = {
+      name: 'cwd',
+      async capture({ step }) {
+        title = await (await fetch(step.baseUrl)).text();
+        return { files: [], pages: [{ route: '/', status: 200, title }], blockedRequests: 0 };
+      },
+    };
+    try {
+      const result = await runCapture({
+        projectDir: project.dir,
+        outputRoot: out,
+        toolVersion: 'test',
+        workspacePackage: 'apps/web',
+        planOptions: { isolation: 'container', port: PORT + 7 },
+        recorder,
+        approve: () => Promise.resolve(true),
+        log: silentLogger,
+      });
+      expect(result.manifest.status).toBe('succeeded');
+      expect(title).toBe('<title>cwd web</title>');
+    } finally {
       await project.cleanup();
     }
   }, 300_000);

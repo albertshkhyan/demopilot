@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import type { Writable } from 'node:stream';
 import type { ExecutionPlan } from '@demopilot/contracts';
 import type { Logger } from '@demopilot/logger';
@@ -34,15 +36,14 @@ class HostLauncher implements Launcher {
   private handle: ProcessHandle | undefined;
   constructor(private readonly ctx: LauncherContext) {}
 
-  start(): Promise<void> {
+  async start(): Promise<void> {
     const step = getStep(this.ctx.plan, 'run-script');
     this.handle = startProcess({
       argv: step.argv,
-      cwd: this.ctx.projectRoot,
+      cwd: await resolveRunDirectory(this.ctx.projectRoot, step.cwd),
       env: buildChildEnv(step.env),
       output: this.ctx.appLog,
     });
-    return Promise.resolve();
   }
   isRunning(): boolean {
     return this.handle?.isRunning() ?? false;
@@ -116,16 +117,17 @@ class ContainerLauncher implements Launcher {
     }
 
     const run = getStep(plan, 'run-script');
-    this.exec = this.execInSandbox(run.argv, run.env);
+    this.exec = this.execInSandbox(run.argv, run.env, run.cwd);
   }
 
   private execInSandbox(
     argv: readonly string[],
     env: Readonly<Record<string, string>>,
+    cwd = '.',
   ): ProcessHandle {
     // The docker CLI client runs on the host; the command runs in the container with only `env`.
     return startProcess({
-      argv: this.sandbox.execArgv(argv, env),
+      argv: this.sandbox.execArgv(argv, env, cwd),
       cwd: this.ctx.projectRoot,
       env: dockerClientEnv(),
       output: this.ctx.appLog,
@@ -152,4 +154,22 @@ class ContainerLauncher implements Launcher {
   describe(): string {
     return `container ${this.sandbox.name}`;
   }
+}
+
+/**
+ * Directory a host launch runs in. The plan's cwd is already a validated relative path;
+ * resolving symlinks here also refuses a package directory that was swapped for a link
+ * pointing outside the project between planning and launch.
+ */
+export async function resolveRunDirectory(projectRoot: string, cwd: string): Promise<string> {
+  const root = await realpath(projectRoot);
+  if (cwd === '.') return root;
+  const dir = await realpath(join(root, cwd)).catch(() => undefined);
+  if (dir === undefined || !dir.startsWith(root + sep)) {
+    throw new DemoPilotError(
+      'PLAN_INVALID_OPTION',
+      `Launch directory ${cwd} does not exist inside the project.`,
+    );
+  }
+  return dir;
 }
