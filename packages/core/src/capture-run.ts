@@ -234,6 +234,7 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
         await tracker.skip('exploration', 'not requested (use --discover-routes)');
       }
 
+      const recordingApp = app;
       const capture = await tracker.stage(
         'recording',
         () =>
@@ -246,7 +247,26 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
             }),
             captureStep.timeoutMs,
             'Capture',
-          ),
+          ).catch(async (error: unknown) => {
+            // A browser error is often a symptom: say so when the app itself has stopped.
+            // Its exit can reach us a moment after the browser noticed, so allow up to 2 s.
+            for (let i = 0; i < 20 && recordingApp?.isRunning(); i++) {
+              await new Promise((r) => setTimeout(r, 100));
+            }
+            if (recordingApp && !recordingApp.isRunning()) {
+              const isolation = plan.isolation;
+              throw new DemoPilotError(
+                'CAPTURE_FAILED',
+                `The app stopped while it was being recorded (${error instanceof Error ? error.message.split('\n')[0] : String(error)}). See app.log. "Killed" or exit code 137 there usually means it ran out of memory${
+                  isolation.mode === 'container'
+                    ? `: the container limit is ${isolation.limits.memoryMb} MB. Raise it with --sandbox-memory <MB>; Docker's own VM memory caps it too`
+                    : ''
+                }.`,
+                { cause: error },
+              );
+            }
+            throw error;
+          }),
         (r) =>
           `${r.files.length} file(s) from ${r.pages.length} page(s); ${r.blockedRequests} external request(s) blocked`,
       );

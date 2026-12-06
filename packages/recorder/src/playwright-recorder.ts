@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page, type Response } from 'playwright';
 import type { FlowAction } from '@demopilot/contracts';
 import {
   DemoPilotError,
@@ -83,9 +83,9 @@ export class PlaywrightRecorder implements Recorder {
         const next: typeof queue = [];
         for (const { route, depth } of queue) {
           if (discovered.length >= limits.maxRoutes) break;
-          const response = await page
-            .goto(new URL(route, step.baseUrl).toString(), { waitUntil: 'load', timeout: 30_000 })
-            .catch(() => null);
+          const response = await navigate(page, new URL(route, step.baseUrl).toString(), log).catch(
+            () => null,
+          );
           pagesVisited++;
           if (!response || response.status() >= 400) continue;
           await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined);
@@ -162,7 +162,7 @@ export class PlaywrightRecorder implements Recorder {
       for (const [index, route] of step.routes.entries()) {
         const url = new URL(route, step.baseUrl).toString();
         log.info('capturing route', { route });
-        const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+        const response = await navigate(page, url, log);
         await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
         const shot = join(
           screenshotDir,
@@ -188,10 +188,7 @@ export class PlaywrightRecorder implements Recorder {
       let shotIndex = step.routes.length;
       for (const flow of step.flows) {
         log.info('running flow', { flow: flow.name, steps: flow.steps.length });
-        await page.goto(new URL(flow.route, step.baseUrl).toString(), {
-          waitUntil: 'load',
-          timeout: 30_000,
-        });
+        await navigate(page, new URL(flow.route, step.baseUrl).toString(), log);
         const startMs = elapsed();
         const flowShots: string[] = [];
         for (const [i, action] of flow.steps.entries()) {
@@ -336,10 +333,7 @@ async function runAction(
       await page.waitForTimeout(300);
       break;
     case 'goto':
-      await page.goto(new URL(action.route, baseUrl).toString(), {
-        waitUntil: 'load',
-        timeout: 30_000,
-      });
+      await navigate(page, new URL(action.route, baseUrl).toString());
       break;
     case 'screenshot':
       return action.name;
@@ -366,4 +360,51 @@ async function smoothScroll(page: Page): Promise<void> {
     await page.evaluate("window.scrollTo({ top: 0, behavior: 'smooth' })");
   }
   await page.waitForTimeout(600);
+}
+
+/**
+ * Open a URL. The HTML must arrive within 30 s. A page whose \`load\` event never fires
+ * (a stuck image, a long poll) is recorded as it is after \`loadTimeoutMs\`, with a
+ * warning, instead of failing the whole capture.
+ */
+export async function navigate(
+  page: Page,
+  url: string,
+  log?: CaptureRequest['log'],
+  loadTimeoutMs = 10_000,
+): Promise<Response | null> {
+  // Track what is still in flight, so a timeout can say what the page was waiting for.
+  const pending = new Set<string>();
+  const key = (r: { url(): string }) => {
+    try {
+      return new URL(r.url()).pathname; // path only: query strings may carry tokens
+    } catch {
+      return '?';
+    }
+  };
+  const started = (r: { url(): string }) => pending.add(key(r));
+  const done = (r: { url(): string }) => pending.delete(key(r));
+  page.on('request', started);
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  let response: Response | null;
+  try {
+    response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  } catch (error) {
+    const waiting = [...pending].slice(0, 5);
+    throw new Error(
+      `${error instanceof Error ? error.message.split('\n')[0] : String(error)} (opening ${new URL(url).pathname}${waiting.length ? `; still waiting for: ${waiting.join(', ')}` : ''})`,
+      { cause: error },
+    );
+  } finally {
+    page.off('request', started);
+    page.off('requestfinished', done);
+    page.off('requestfailed', done);
+  }
+  await page.waitForLoadState('load', { timeout: loadTimeoutMs }).catch(() => {
+    log?.warn('page did not finish loading; recording it as it is', {
+      route: new URL(url).pathname,
+    });
+  });
+  return response;
 }

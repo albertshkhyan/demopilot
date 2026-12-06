@@ -113,6 +113,19 @@ describe('demopilot CLI', () => {
     }
   });
 
+  it('plan takes a sandbox memory limit and shows it', async () => {
+    const io = testIO(cwd);
+    const args = ['plan', EXAMPLE_WEB_DEMO, '--isolation', 'container', '--json', '--no-write'];
+    expect(await runCli([...args, '--sandbox-memory', '4096'], io, noBrowserDeps)).toBe(0);
+    expect(ExecutionPlanSchema.parse(JSON.parse(io.stdout)).isolation).toMatchObject({
+      mode: 'container',
+      limits: { memoryMb: 4096 },
+    });
+    const bad = testIO(cwd);
+    expect(await runCli([...args, '--sandbox-memory', '100'], bad, noBrowserDeps)).toBe(2);
+    expect(bad.stderr).toContain('between 256 and 65536');
+  });
+
   it('plan uses the project config, and command-line options override it', async () => {
     const io = testIO(cwd);
     expect(
