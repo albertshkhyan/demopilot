@@ -9,6 +9,16 @@ import type { Logger } from '@demopilot/logger';
 export interface Recorder {
   readonly name: string;
   capture(request: CaptureRequest): Promise<CaptureResult>;
+  /** Optional: find same-origin routes by following links. Recorders without it cannot explore. */
+  discover?(request: CaptureRequest): Promise<DiscoveryResult>;
+}
+
+export interface DiscoveryResult {
+  /** Newly discovered routes, in discovery order, excluding the step's configured routes. */
+  readonly routes: readonly string[];
+  readonly pagesVisited: number;
+  /** Links seen but not followed, with the reason (e.g. external, unsafe-looking, limit). */
+  readonly skipped: ReadonlyArray<{ readonly url: string; readonly reason: string }>;
 }
 
 export interface CaptureRequest {

@@ -16,15 +16,28 @@ Everything the file contributes (script, port, routes, flows) appears in the exe
 
 ## Fields
 
-| Field                   | Type                           | Default               |
-| ----------------------- | ------------------------------ | --------------------- |
-| `script`                | package.json script name       | best launch candidate |
-| `port`                  | 1–65535                        | inferred              |
-| `routes`                | paths starting with `/` (≤ 50) | `["/"]`               |
-| `viewport`              | `{ "width", "height" }`        | 1280×720              |
-| `video`                 | boolean                        | `true`                |
-| `startupTimeoutSeconds` | number                         | 60                    |
-| `flows`                 | interaction flows (≤ 20)       | `[]`                  |
+| Field                   | Type                                          | Default               |
+| ----------------------- | --------------------------------------------- | --------------------- |
+| `script`                | package.json script name                      | best launch candidate |
+| `port`                  | 1–65535                                       | inferred              |
+| `routes`                | paths starting with `/` (≤ 50)                | `["/"]`               |
+| `viewport`              | `{ "width", "height" }`                       | 1280×720              |
+| `video`                 | boolean                                       | `true`                |
+| `startupTimeoutSeconds` | number                                        | 60                    |
+| `flows`                 | interaction flows (≤ 20)                      | `[]`                  |
+| `discover`              | `{ \"maxRoutes\": 1–100, \"maxDepth\": 1–5 }` | off                   |
+
+## Route discovery
+
+With `discover` (or `--discover-routes [max]` / `--discover-depth <n>`), DemoPilot crawls the running app before recording. It starts from `routes` and follows `<a href>` links breadth-first, then records the routes it finds after the configured ones. Rules:
+
+- same origin only (other hosts, `mailto:` etc. are skipped)
+- links whose path looks state-changing (`logout`, `sign-out`, `delete`, `destroy`, `remove`, `unsubscribe`, `reset`) are **never** followed
+- file downloads (`.pdf`, `.zip`, images, …) are skipped
+- fragments are ignored and query strings are kept
+- the crawl uses a separate browser context (no video) with the same network policy
+
+Results, including skipped links and reasons, are saved to `discovered-routes.json` in the run directory.
 
 ## Interaction flows
 

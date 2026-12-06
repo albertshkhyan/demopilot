@@ -32,7 +32,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - 🚧 Network egress restriction for sandboxed apps (install phase needs network; run phase should not)
 - 🗓 Make the sandbox the default once proven; rootless runtime / gVisor support
 - ✅ Scripted interaction flows (click, hover, type, press, wait, waitFor, scroll, goto, screenshot) defined in config
-- 🗓 Route discovery by crawling same-origin links
+- ✅ Route discovery by crawling same-origin links (`--discover-routes`), the first part of the exploration stage
 - 🗓 Windows support for launching
 
 ## Phase 3 — AI Director 🗓

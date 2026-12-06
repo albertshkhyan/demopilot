@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `doctor` reports Docker availability.
 - `demopilot init [dir]` writes `demopilot.config.json` from the project analysis (no longer a planned stub).
 - `demopilot.config.json`: script, port, routes, viewport, video, startup timeout and **interaction flows** (click, hover, type, press, wait, waitFor, scroll, goto, screenshot). Strictly validated. Security settings are rejected (command-line only). `--config <path>` and `--no-config` added.
+- Route discovery: `--discover-routes [max]`, `--discover-depth <n>` and a config `discover` field. The new **exploration** stage crawls same-origin links breadth-first (logout/delete-like links and downloads are never followed) and writes `discovered-routes.json`. The discovered routes are then recorded.
 - The example app ships a config with a flow that posts an update and ships a task.
 
 ## [0.1.0] — 2026-12-06 (not published to npm)

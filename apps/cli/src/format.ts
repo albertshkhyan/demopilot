@@ -82,6 +82,11 @@ export function formatPlan(plan: ExecutionPlan): string {
         out.push(
           `     viewport ${step.viewport.width}x${step.viewport.height}; video ${step.video ? 'on' : 'off'}; external requests ${step.blockExternalRequests ? 'blocked' : 'ALLOWED'}`,
         );
+        if (step.discover) {
+          out.push(
+            `     discover: up to ${step.discover.maxRoutes} more same-origin route(s), link depth ${step.discover.maxDepth} (logout/delete-like links and downloads are never followed)`,
+          );
+        }
         for (const flow of step.flows) {
           out.push(
             `     flow:    ${flow.name} on ${flow.route} — ${flow.steps.map((a) => a.action).join(' → ')}`,

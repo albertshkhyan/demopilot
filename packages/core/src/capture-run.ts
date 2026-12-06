@@ -179,12 +179,53 @@ export async function runCapture(options: RunCaptureOptions): Promise<RunCapture
         (r) => `${r.where}; ${waitStep.url} answered HTTP ${r.status}`,
       );
 
+      let recordStep = captureStep;
+      const discover = options.recorder.discover?.bind(options.recorder);
+      if (captureStep.discover) {
+        if (!discover) {
+          throw new DemoPilotError(
+            'CAPTURE_FAILED',
+            `Recorder "${options.recorder.name}" cannot discover routes.`,
+          );
+        }
+        const found = await tracker.stage(
+          'exploration',
+          async () => {
+            const result = await withTimeout(
+              discover({
+                step: captureStep,
+                outputDir: runDir,
+                log,
+                ...(options.signal ? { signal: options.signal } : {}),
+              }),
+              captureStep.timeoutMs,
+              'Exploration',
+            );
+            const path = join(runDir, 'discovered-routes.json');
+            await writeJsonAtomic(path, {
+              baseUrl: captureStep.baseUrl,
+              configuredRoutes: captureStep.routes,
+              discovered: result.routes,
+              pagesVisited: result.pagesVisited,
+              skipped: result.skipped,
+            });
+            await tracker.addArtifact('discovered-routes', path);
+            return result;
+          },
+          (r) =>
+            `${r.routes.length} new route(s) found on ${r.pagesVisited} page(s): ${r.routes.join(', ') || 'none'}`,
+        );
+        recordStep = { ...captureStep, routes: [...captureStep.routes, ...found.routes] };
+      } else {
+        await tracker.skip('exploration', 'not requested (use --discover-routes)');
+      }
+
       const capture = await tracker.stage(
         'recording',
         () =>
           withTimeout(
             options.recorder.capture({
-              step: captureStep,
+              step: recordStep,
               outputDir: runDir,
               log,
               ...(options.signal ? { signal: options.signal } : {}),

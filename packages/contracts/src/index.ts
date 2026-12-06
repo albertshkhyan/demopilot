@@ -216,6 +216,15 @@ export const FlowSchema = z
   .strict();
 export type Flow = z.infer<typeof FlowSchema>;
 
+/** Breadth-first discovery of same-origin routes by following links in the running app. */
+export const DiscoverySchema = z
+  .object({
+    maxRoutes: z.number().int().min(1).max(100),
+    maxDepth: z.number().int().min(1).max(5),
+  })
+  .strict();
+export type Discovery = z.infer<typeof DiscoverySchema>;
+
 /**
  * demopilot.config.json in the analyzed project. The project is untrusted, so this file
  * may only describe WHAT to record. Security settings (isolation, network) are accepted
@@ -231,6 +240,7 @@ export const ProjectConfigSchema = z
     video: z.boolean().optional(),
     startupTimeoutSeconds: z.number().positive().max(3600).optional(),
     flows: z.array(FlowSchema).max(20).optional(),
+    discover: DiscoverySchema.optional(),
   })
   .strict();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
@@ -248,6 +258,8 @@ export const CaptureStepSchema = z.object({
   blockExternalRequests: z.boolean(),
   /** Scripted interactions, run after the routes. */
   flows: z.array(FlowSchema),
+  /** When set, routes are discovered at run time and captured after `routes`. */
+  discover: DiscoverySchema.nullable(),
   timeoutMs: z.number().int().positive(),
 });
 
@@ -338,6 +350,7 @@ export const ArtifactKindSchema = z.enum([
   'screenshot',
   'video',
   'app-log',
+  'discovered-routes',
 ]);
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 
