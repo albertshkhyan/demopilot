@@ -6,10 +6,12 @@ import {
   RunManifestSchema,
   TransitionSchema,
   ViewportSchema,
+  VoiceEngineIdSchema,
   type AiProviderId,
   type ExecutionPlan,
   type Transition,
   type Viewport,
+  type VoiceEngineId,
 } from '@demopilot/contracts';
 import {
   CONFIG_FILE,
@@ -34,7 +36,7 @@ import { createLogger, isLogLevel, type Logger } from '@demopilot/logger';
 import { AnalysisError, analyzeProject, displayPath } from '@demopilot/project-analyzer';
 import { createModelProvider } from '@demopilot/models';
 import type { BrowserStatus } from '@demopilot/recorder';
-import type { FfmpegStatus } from '@demopilot/video';
+import type { FfmpegStatus, VoiceEngineStatus } from '@demopilot/video';
 import {
   formatAnalysis,
   formatCompose,
@@ -51,6 +53,8 @@ export interface CliDeps {
   readonly createRecorder: () => Promise<Recorder>;
   readonly browserStatus: () => Promise<BrowserStatus>;
   readonly ffmpegStatus: () => Promise<FfmpegStatus>;
+  /** Local speech engines for narration. */
+  readonly voiceStatus: () => Promise<readonly VoiceEngineStatus[]>;
   /** PATH lookup, injectable so plans do not depend on the test machine. */
   readonly findExecutable: (name: string) => Promise<string | undefined>;
   readonly dockerStatus: () => Promise<DockerStatus>;
@@ -63,6 +67,7 @@ export const defaultDeps: CliDeps = {
   findExecutable,
   // Loaded lazily: @demopilot/video pulls in Playwright.
   ffmpegStatus: async () => (await import('@demopilot/video')).getFfmpegStatus(),
+  voiceStatus: async () => (await import('@demopilot/video')).detectVoiceEngines(),
 };
 
 const DEFAULT_OUT = 'demopilot-output';
@@ -97,6 +102,9 @@ interface ComposeCliOptions {
   features?: string;
   transitions: Transition;
   webgl: boolean;
+  narration: boolean;
+  voiceEngine: 'auto' | VoiceEngineId;
+  voice?: string;
   out: string;
   json?: boolean;
 }
@@ -461,6 +469,13 @@ export async function runCli(
         .choices(TransitionSchema.options)
         .default('fade'),
     )
+    .option('--no-narration', 'make silent videos even when a speech engine is available')
+    .addOption(
+      new Option('--voice-engine <engine>', 'local speech engine for narration')
+        .choices(['auto', ...VoiceEngineIdSchema.options])
+        .default('auto'),
+    )
+    .option('--voice <name>', 'voice for the engine (Kokoro default: af_heart)')
     .option(
       '--no-webgl',
       'render shader transitions with the FFmpeg xfade fallback instead of WebGL',
@@ -519,6 +534,9 @@ export async function runCli(
         runDir,
         transition: o.transitions,
         webgl: o.webgl,
+        narration: o.narration,
+        voiceEngine: o.voiceEngine,
+        ...(o.voice !== undefined ? { voice: o.voice } : {}),
         formats: o.format === 'both' ? ['landscape', 'vertical'] : [o.format],
         toolVersion: VERSION,
         log: makeLogger(),
@@ -650,6 +668,8 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
   );
   const ffmpeg = await deps.ffmpegStatus();
   const dockerStatus = await deps.dockerStatus();
+  const voices = await deps.voiceStatus();
+  const voice = voices.find((v) => v.available);
 
   const checks: Array<{ ok: boolean; required: boolean; label: string; detail: string }> = [
     { ok: nodeOk, required: true, label: 'Node.js >= 22.13', detail: process.versions.node },
@@ -689,6 +709,17 @@ async function doctor(io: CliIO, deps: CliDeps): Promise<number> {
       detail: ffmpeg.available
         ? `${ffmpeg.version ?? 'found'} — demopilot compose available`
         : `${ffmpeg.missing.join(', ')} — needed only for demopilot compose`,
+    },
+    {
+      ok: !!voice,
+      required: false,
+      label: 'Speech engine (optional)',
+      detail: voice
+        ? `${voices
+            .filter((v) => v.available)
+            .map((v) => v.id)
+            .join(', ')} — compose narrates with ${voice.id}`
+        : 'none (Kokoro, say, espeak-ng) — videos are silent; see docs/narration.md',
     },
   ];
   for (const c of checks)

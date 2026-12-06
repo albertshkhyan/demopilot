@@ -5,8 +5,13 @@
 DemoPilot is an open-source agent that will turn software projects into narrated, ready-to-publish product demo videos. You point it at a project. It works out what the project is, launches it safely, finds what is worth showing, records real interactions, and produces a polished video.
 
 > [!IMPORTANT]
-> **Status: early foundation (v0.1, pre-release).** Today DemoPilot can **analyze** a local JavaScript/TypeScript project, show you an **execution plan** for review, and, after you approve it, **launch a web app and capture real screenshots and a browser video**.
-> AI exploration, narration and video composition are **not built yet**. The [feature table](#feature-availability) below shows exactly what works.
+> **Status: early foundation (v0.1, pre-release).** Today DemoPilot can:
+>
+> - **analyze** a local JavaScript/TypeScript project and show you an **execution plan** for review;
+> - after you approve it, **launch a web app and capture real screenshots and a browser video**;
+> - **compose** the capture into edited, **narrated** 16:9 and 9:16 videos with a local voice.
+>
+> AI exploration is **not built yet**. The [feature table](#feature-availability) below shows exactly what works.
 
 [![CI](https://github.com/albertshkhyan/demopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/albertshkhyan/demopilot/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -68,8 +73,9 @@ flowchart LR
 | Network egress restriction inside the sandbox                                                                                                | ❌ Not yet                                                                               |
 | AI feature identification (`demopilot features`): Anthropic, OpenAI, Gemini or local Ollama; shows what is sent and asks first               | ✅ Implemented (opt-in; providers tested against wire-format fakes, not live APIs in CI) |
 | Autonomous AI exploration, storyboards                                                                                                       | 🗓 Planned                                                                                |
-| Script generation, text-to-speech narration, subtitles                                                                                       | 🗓 Planned                                                                                |
-| Edited videos (`demopilot compose`): storyboard with editorial rules, captions, title/end cards, transitions, 16:9 + 9:16, QA contact sheets | ✅ Implemented (silent: narration not yet)                                               |
+| Narration (`compose`): script from the storyboard, local TTS (Kokoro, `say`, `espeak-ng`), fitted timing, −14 LUFS                           | ✅ Implemented                                                                           |
+| Subtitles (`.srt`), music, AI-written scripts, cloud voices                                                                                  | 🗓 Planned                                                                                |
+| Edited videos (`demopilot compose`): storyboard with editorial rules, captions, title/end cards, transitions, 16:9 + 9:16, QA contact sheets | ✅ Implemented                                                                           |
 | Shader transitions (`compose --transitions noise-dissolve\|zoom-warp\|lens`): WebGL, with an FFmpeg fallback                                 | ✅ Implemented                                                                           |
 | Zoom-to-click, cursor effects, device frames, 1:1                                                                                            | 🗓 Planned                                                                                |
 | Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs                                                                           | 🗓 Planned                                                                                |
@@ -179,7 +185,7 @@ pnpm demopilot compose --storyboard path/to/edited-storyboard.json
 pnpm demopilot compose --transitions zoom-warp   # shader transitions: noise-dissolve, zoom-warp or lens
 ```
 
-Needs FFmpeg. DemoPilot builds a beat map from the recording: a hook card, each route and flow as a captioned clip (long ones sped up, short ones as stills with a push-in), and an end card that loops. It checks the beat map against editorial rules contributed by Curio Thread Studio, then renders 16:9 and 9:16 versions in a branded frame. Vertical videos keep text in the short-form safe zone and pan across wide content. Check the contact sheets before publishing. Videos are silent until narration lands. See [docs/composition.md](docs/composition.md).
+Needs FFmpeg. DemoPilot builds a beat map from the recording: a hook card, each route and flow as a captioned clip (long ones sped up, short ones as stills with a push-in), and an end card that loops. It checks the beat map against editorial rules contributed by Curio Thread Studio, then renders 16:9 and 9:16 versions in a branded frame. Vertical videos keep text in the short-form safe zone and pan across wide content. Each beat gets a spoken line from a local speech engine (Kokoro, macOS `say` or `espeak-ng`), fitted to the beat and mixed at −14 LUFS. Without an engine, the video is silent and the output says why. Check the contact sheets, and listen, before publishing. See [docs/composition.md](docs/composition.md) and [docs/narration.md](docs/narration.md).
 
 ### Identify demo-worthy features with AI (optional)
 

@@ -387,6 +387,8 @@ export const ArtifactKindSchema = z.enum([
   'composed-video',
   'contact-sheet',
   'qa-report',
+  'narration-script',
+  'narration-audio',
 ]);
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 
@@ -560,8 +562,38 @@ export const BeatSchema = z.object({
   visual: BeatVisualSchema,
   /** How this beat starts. Hard cut by default; transitions are earned on reveals. */
   transitionIn: TransitionSchema,
+  /** Words spoken over this beat. Omitted or empty: no voice on this beat. */
+  narration: z.string().max(300).optional(),
 });
 export type Beat = z.infer<typeof BeatSchema>;
+
+/** Local speech engines DemoPilot can drive. */
+export const VoiceEngineIdSchema = z.enum(['kokoro', 'say', 'espeak-ng']);
+export type VoiceEngineId = z.infer<typeof VoiceEngineIdSchema>;
+
+/** narration.json: what was spoken, by which local engine, and when. */
+export const NarrationScriptSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  generatedAt: z.iso.datetime(),
+  engine: z.object({ id: VoiceEngineIdSchema, voice: z.string(), version: z.string().optional() }),
+  lines: z.array(
+    z.object({
+      beat: z.string(),
+      text: z.string().max(300),
+      /** Position in the final video. */
+      startMs: z.number().int().nonnegative(),
+      /** Spoken length after any tempo change. */
+      durationMs: z.number().int().positive(),
+      /** 1 = natural pace; above 1 the line was sped up to fit its beat. */
+      tempo: z.number().min(1).max(1.5),
+    }),
+  ),
+  /** Loudness of the mixed narration track. */
+  loudness: z.object({ integratedLufs: z.number(), truePeakDb: z.number() }),
+  /** Path of the narration track, relative to the run directory. */
+  audio: RelativePathSchema,
+});
+export type NarrationScript = z.infer<typeof NarrationScriptSchema>;
 
 export const StoryboardSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),

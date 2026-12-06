@@ -68,5 +68,7 @@ export {
   clipDurationMs,
   reviewStoryboard,
   siteNameFrom,
+  hookLine,
+  spoken,
   type StoryboardInput,
 } from './storyboard.js';

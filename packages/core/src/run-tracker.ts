@@ -20,6 +20,8 @@ export const IMPLEMENTED_STAGES: ReadonlySet<StageId> = new Set<StageId>([
   'exploration',
   'recording',
   'storyboard',
+  'script',
+  'voice-over',
   'composition',
   'quality-validation',
   'export',
@@ -28,6 +30,8 @@ export const IMPLEMENTED_STAGES: ReadonlySet<StageId> = new Set<StageId>([
 /** Stages `demopilot compose` runs on an existing capture run. */
 export const COMPOSE_STAGES: readonly StageId[] = [
   'storyboard',
+  'script',
+  'voice-over',
   'composition',
   'quality-validation',
 ];

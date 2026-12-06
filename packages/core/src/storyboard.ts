@@ -34,6 +34,8 @@ export const EDITORIAL = {
   maxSpeed: 2.5,
   minClipMs: 2000,
   maxTransitions: 3,
+  /** Longest promise that is spoken on the hook (~3 s at a natural pace). */
+  maxHookWords: 10,
   maxBeatGapMs: 8000,
   minTotalMs: 10_000,
   maxTotalMs: 90_000,
@@ -43,12 +45,14 @@ export const EDITORIAL = {
 const clip = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 
+const UNNAMED = 'This project';
+
 function displayName(analysis: ProjectAnalysis | undefined): string {
   const bare = (analysis?.project.name ?? '')
     .replace(/^@[^/]+\//, '')
     .replace(/[-_]+/g, ' ')
     .trim();
-  return bare ? bare.replace(/\b\w/g, (c) => c.toUpperCase()) : 'This project';
+  return bare ? bare.replace(/\b\w/g, (c) => c.toUpperCase()) : UNNAMED;
 }
 
 const pathOf = (route: string): string => route.split(/[?#]/)[0] ?? route;
@@ -101,6 +105,22 @@ function captionFor(
   return clip(pageLabel(segment.title, site) || segment.route, EDITORIAL.maxCaptionChars);
 }
 
+/** A caption or title as a spoken sentence. */
+export function spoken(text: string): string {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (!t) return '';
+  return /[.!?…]$/.test(t) ? t : `${t}.`;
+}
+
+/**
+ * The spoken hook. The promise must land within ~3 s, about 10 words; a longer one stays
+ * on the card and only the name is spoken.
+ */
+export function hookLine(name: string, promise: string): string {
+  const words = promise.trim().split(/\s+/).filter(Boolean).length;
+  return clip(spoken(words > 0 && words <= EDITORIAL.maxHookWords ? promise : name), 300);
+}
+
 export interface StoryboardInput {
   readonly runId: string;
   readonly timeline: CaptureTimeline;
@@ -143,6 +163,7 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
       caption: '',
       visual: { type: 'card', title: clip(name, 80), subtitle: promise },
       transitionIn: 'cut',
+      narration: hookLine(name, promise),
     },
   ];
 
@@ -158,11 +179,13 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
     const earned =
       (purpose === 'REVEAL' || purpose === 'PAYOFF') && transitions < EDITORIAL.maxTransitions - 1;
     if (earned) transitions++;
+    const caption = captionFor(segment, input.features, site);
     const base = {
       id: `${segment.kind}-${i + 1}`,
       purpose,
-      caption: captionFor(segment, input.features, site),
+      caption,
       transitionIn: earned ? style : ('cut' as const),
+      narration: spoken(caption),
     };
     const length = segment.endMs - segment.startMs;
     if (input.timeline.video && length >= EDITORIAL.minClipMs) {
@@ -189,6 +212,8 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
           ...base,
           id: shots.length > 1 ? `${base.id}-${k + 1}` : base.id,
           transitionIn: k === 0 ? base.transitionIn : 'cut',
+          // One line per segment: later screenshots of the same page stay quiet.
+          narration: k === 0 ? base.narration : '',
           durationMs: EDITORIAL.stillMs,
           visual: { type: 'still', path },
         });
@@ -203,7 +228,17 @@ export function buildStoryboard(input: StoryboardInput): Storyboard {
     caption: '',
     visual: { type: 'card', title: clip(name, 80), subtitle: promise },
     transitionIn: transitions < EDITORIAL.maxTransitions ? style : 'cut',
+    // A sign-off needs a real name; "That's This project." helps nobody.
+    narration: name === UNNAMED ? '' : `That's ${spoken(name)}`,
   });
+
+  // Never say the same thing twice in a row (e.g. a hook promise that is also the home caption).
+  let last = '';
+  for (const [i, beat] of beats.entries()) {
+    const line = (beat.narration ?? '').toLowerCase();
+    if (line && line === last) beats[i] = { ...beat, narration: '' };
+    if (line) last = line;
+  }
 
   return StoryboardSchema.parse({
     schemaVersion: SCHEMA_VERSION,

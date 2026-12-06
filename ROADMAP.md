@@ -43,9 +43,12 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - Autonomous interaction planning with human approval checkpoints
 - 🚧 Prompt-injection defences: implemented for data-only model calls (nonce-fenced untrusted data, no tools, strict schemas, redaction, consent before sending). Tool-call gating and budgets come with the first tool-using stage
 
-## Phase 4 — Narration 🗓
+## Phase 4 — Narration 🚧
 
-- Script generation, TTS providers (local option required), subtitles (`.srt`), timing sync
+- ✅ Script from the storyboard (one `narration` line per beat, editable) ([ADR-0011](docs/decisions/0011-local-narration.md), [docs/narration.md](docs/narration.md))
+- ✅ Local TTS: Kokoro (`kokoro-onnx`), macOS `say`, `espeak-ng`; silent with a stated reason when none is available
+- ✅ Timing sync: lines fitted to beats (lengthen cards/stills, slow clips ≥ 0.75×, speed lines ≤ 1.2×), two-pass loudness to −14 LUFS / ≤ −1 dBTP, checked in QA
+- 🗓 Subtitles (`.srt`), music with ducking, AI-written scripts, cloud TTS providers (with consent), non-English voices
 
 ## Phase 5 — Video Production 🚧
 
@@ -53,7 +56,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 - ✅ Captions and title/end cards (drawn by Chromium), branded frame, push-in on stills, eased pan for vertical, `xfade` transitions on reveals only
 - ✅ Exports: 16:9 and 9:16 with the short-form safe zone; contact sheets and `qa-report.json`
 - ✅ Shader transitions: `--transitions noise-dissolve|zoom-warp|lens`, Curio Thread Studio GLSL originals rendered with headless WebGL (SwiftShader), `xfade` fallback, captions kept out of transitions (ADR-0010 amendment 1)
-- 🗓 Transition sounds (whoosh on the midpoint), once audio exists
+- 🗓 Transition sounds (whoosh on the midpoint)
 - 🗓 Zoom-to-click, cursor highlights, device frames; 1:1 export; thumbnail; social post copy
 - 🗓 Remotion as an optional adapter, subject to its licence (ADR-0005)
 

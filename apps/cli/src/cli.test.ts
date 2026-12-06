@@ -36,6 +36,7 @@ const noBrowserDeps: CliDeps = {
   createRecorder: () => Promise.reject(new Error('recorder must not be created in this test')),
   browserStatus: () => Promise.resolve({ installed: false, executablePath: '/nowhere' }),
   ffmpegStatus: () => Promise.resolve({ available: false, missing: ['test'] }),
+  voiceStatus: () => Promise.resolve([]),
   // Every package manager on PATH, corepack too: plans do not depend on this machine.
   findExecutable: (name) => Promise.resolve(`/usr/bin/${name}`),
   dockerStatus: () => Promise.resolve({ available: false, reason: 'test' }),
