@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - `demopilot.config.json`: script, port, routes, viewport, video, startup timeout and **interaction flows** (click, hover, type, press, wait, waitFor, scroll, goto, screenshot). Strictly validated. Security settings are rejected (command-line only). `--config <path>` and `--no-config` added.
 - Route discovery: `--discover-routes [max]`, `--discover-depth <n>` and a config `discover` field. The new **exploration** stage crawls same-origin links breadth-first (logout/delete-like links and downloads are never followed) and writes `discovered-routes.json`. The discovered routes are then recorded.
 - The example app ships a config with a flow that posts an update and ships a task.
+- `demopilot features <dir> --provider anthropic|openai|gemini|ollama --model <id>`: AI feature identification → `features.json` (new `FeatureReport` schema).
+  - Before anything is sent, it prints exactly what will go to which endpoint: an analysis summary and the README, both redacted and size-capped. Then it asks for approval (`--yes` for scripts).
+  - New `ModelProvider` port in `core` and a `@demopilot/models` package that implements the four providers over `fetch`, without SDKs.
+  - Untrusted project text is wrapped in nonce-tagged elements. Output is Zod-validated with one retry, then redacted.
+  - Keys come from the user's environment only. https is enforced for keyed providers and redirects are refused.
+  - See ADR-0009.
 - Monorepo awareness: `analyze` on a workspace root lists its packages (from `pnpm-workspace.yaml` or `package.json` `workspaces`, with `*`, `**` and `!` patterns) with their frameworks and launch scripts. `--package <name|path>` on `analyze`, `plan` and `capture` targets one listed package. Its script runs in the package directory (on the host or inside the container), using the root's package manager and install. The plan's `run-script` step now records that directory in `cwd`.
 
 ## [0.1.0] — 2026-12-06 (not published to npm)

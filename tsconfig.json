@@ -8,7 +8,8 @@
       "@demopilot/logger": ["./packages/logger/src/index.ts"],
       "@demopilot/project-analyzer": ["./packages/project-analyzer/src/index.ts"],
       "@demopilot/core": ["./packages/core/src/index.ts"],
-      "@demopilot/recorder": ["./packages/recorder/src/index.ts"]
+      "@demopilot/recorder": ["./packages/recorder/src/index.ts"],
+      "@demopilot/models": ["./packages/models/src/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*.ts", "apps/*/src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]

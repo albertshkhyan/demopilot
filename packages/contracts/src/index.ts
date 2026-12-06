@@ -416,3 +416,66 @@ export const RunManifestSchema = z.object({
   error: z.string().optional(),
 });
 export type RunManifest = z.infer<typeof RunManifestSchema>;
+
+// ---------------------------------------------------------------------------
+// AI: feature identification
+// ---------------------------------------------------------------------------
+
+export const AiProviderIdSchema = z.enum(['anthropic', 'openai', 'gemini', 'ollama']);
+export type AiProviderId = z.infer<typeof AiProviderIdSchema>;
+
+/** A same-origin path suggested by a model. Never a URL: no scheme, no host. */
+const SuggestedRouteSchema = z
+  .string()
+  .max(200)
+  .regex(/^\/(?!\/)[^\s\\]*$/, 'must be a path starting with a single "/"');
+
+/**
+ * What a model must return for feature identification. Every field is required (no
+ * optionals) so the same schema works with strict structured-output modes.
+ */
+export const ModelFeatureOutputSchema = z.object({
+  audience: z.string().max(300),
+  features: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(80),
+        summary: z.string().max(400),
+        userValue: z.string().max(400),
+        evidence: z.array(z.string().max(300)).max(5),
+        suggestedRoutes: z.array(SuggestedRouteSchema).max(5),
+        confidence: z.enum(['low', 'medium', 'high']),
+      }),
+    )
+    .max(12),
+});
+export type ModelFeatureOutput = z.infer<typeof ModelFeatureOutputSchema>;
+
+/** Record of one untrusted document that was sent to a model. */
+export const ModelInputRecordSchema = z.object({
+  source: z.string(),
+  bytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  redactions: z.number().int().nonnegative(),
+});
+export type ModelInputRecord = z.infer<typeof ModelInputRecordSchema>;
+
+export const FeatureReportSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  generatedAt: z.iso.datetime(),
+  tool: z.object({ name: z.literal('demopilot'), version: z.string() }),
+  projectRoot: z.string(),
+  model: z.object({
+    provider: AiProviderIdSchema,
+    model: z.string(),
+    endpoint: z.string(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+  }),
+  /** Untrusted documents the model saw (after redaction and truncation). */
+  inputs: z.array(ModelInputRecordSchema),
+  audience: z.string(),
+  features: ModelFeatureOutputSchema.shape.features,
+  warnings: z.array(z.string()),
+});
+export type FeatureReport = z.infer<typeof FeatureReportSchema>;

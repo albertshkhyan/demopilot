@@ -49,29 +49,30 @@ flowchart LR
 
 ## Feature availability
 
-| Capability                                                                                                                        | Status                  |
-| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Detect project type & framework (Next.js, Vite, Nuxt, Astro, Expo, …)                                                             | ✅ Implemented          |
-| Detect package manager, scripts, launch candidates, ports                                                                         | ✅ Implemented          |
-| Flag sensitive files (`.env`, keys) without reading them                                                                          | ✅ Implemented          |
-| Reviewable execution plan with tamper-evident plan id                                                                             | ✅ Implemented          |
-| Explicit approval before running anything                                                                                         | ✅ Implemented          |
-| Launch a web app (no shell, allowlisted env, timeouts, group kill)                                                                | ✅ Implemented          |
-| Screenshots + browser video of chosen routes (Playwright/Chromium)                                                                | ✅ Implemented          |
-| Block browser requests to external hosts                                                                                          | ✅ Implemented          |
-| Scripted interaction flows (click, type, press, wait, screenshot) via `demopilot.config.json`                                     | ✅ Implemented          |
-| Route discovery by following same-origin links (`--discover-routes`), skipping logout/delete-like links                           | ✅ Implemented          |
-| Monorepos: list workspace packages (pnpm / npm / yarn workspaces) and launch one with `--package`                                 | ✅ Implemented          |
-| Run manifest with per-stage status (`demopilot status`)                                                                           | ✅ Implemented          |
-| Secret redaction in logs and app output                                                                                           | ✅ Implemented          |
-| Container sandbox (`--isolation container`, Docker): no host mounts, secrets excluded, non-root, no capabilities, resource limits | ✅ Implemented (opt-in) |
-| Network egress restriction inside the sandbox                                                                                     | ❌ Not yet              |
-| Autonomous AI exploration, feature discovery, storyboards                                                                         | 🗓 Planned               |
-| Script generation, text-to-speech narration, subtitles                                                                            | 🗓 Planned               |
-| Video composition (zooms, transitions, device frames, vertical formats)                                                           | 🗓 Planned               |
-| Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs                                                                | 🗓 Planned               |
-| DemoPilot Studio (web dashboard)                                                                                                  | 🗓 Planned               |
-| `demopilot generate`                                                                                                              | 🗓 Planned               |
+| Capability                                                                                                                        | Status                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Detect project type & framework (Next.js, Vite, Nuxt, Astro, Expo, …)                                                             | ✅ Implemented                                                                           |
+| Detect package manager, scripts, launch candidates, ports                                                                         | ✅ Implemented                                                                           |
+| Flag sensitive files (`.env`, keys) without reading them                                                                          | ✅ Implemented                                                                           |
+| Reviewable execution plan with tamper-evident plan id                                                                             | ✅ Implemented                                                                           |
+| Explicit approval before running anything                                                                                         | ✅ Implemented                                                                           |
+| Launch a web app (no shell, allowlisted env, timeouts, group kill)                                                                | ✅ Implemented                                                                           |
+| Screenshots + browser video of chosen routes (Playwright/Chromium)                                                                | ✅ Implemented                                                                           |
+| Block browser requests to external hosts                                                                                          | ✅ Implemented                                                                           |
+| Scripted interaction flows (click, type, press, wait, screenshot) via `demopilot.config.json`                                     | ✅ Implemented                                                                           |
+| Route discovery by following same-origin links (`--discover-routes`), skipping logout/delete-like links                           | ✅ Implemented                                                                           |
+| Monorepos: list workspace packages (pnpm / npm / yarn workspaces) and launch one with `--package`                                 | ✅ Implemented                                                                           |
+| Run manifest with per-stage status (`demopilot status`)                                                                           | ✅ Implemented                                                                           |
+| Secret redaction in logs and app output                                                                                           | ✅ Implemented                                                                           |
+| Container sandbox (`--isolation container`, Docker): no host mounts, secrets excluded, non-root, no capabilities, resource limits | ✅ Implemented (opt-in)                                                                  |
+| Network egress restriction inside the sandbox                                                                                     | ❌ Not yet                                                                               |
+| AI feature identification (`demopilot features`): Anthropic, OpenAI, Gemini or local Ollama; shows what is sent and asks first    | ✅ Implemented (opt-in; providers tested against wire-format fakes, not live APIs in CI) |
+| Autonomous AI exploration, storyboards                                                                                            | 🗓 Planned                                                                                |
+| Script generation, text-to-speech narration, subtitles                                                                            | 🗓 Planned                                                                                |
+| Video composition (zooms, transitions, device frames, vertical formats)                                                           | 🗓 Planned                                                                                |
+| Mobile (React Native, Expo, iOS, Android), MCP servers, CLIs, APIs                                                                | 🗓 Planned                                                                                |
+| DemoPilot Studio (web dashboard)                                                                                                  | 🗓 Planned                                                                                |
+| `demopilot generate`                                                                                                              | 🗓 Planned                                                                                |
 
 See [ROADMAP.md](ROADMAP.md) for phases and progress.
 
@@ -168,6 +169,16 @@ pnpm demopilot capture path/to/monorepo --package apps/web  # or the package nam
 
 `--package` only accepts a package listed by the workspace (`pnpm-workspace.yaml` or `package.json` `workspaces`), so it cannot point outside the repository. On the host the script runs in the package directory. With `--isolation container` the whole workspace is copied, dependencies are installed at the root, and the script runs in the package directory inside the container. `demopilot.config.json` is read from the directory you pass (the workspace root).
 
+### Identify demo-worthy features with AI (optional)
+
+```bash
+export ANTHROPIC_API_KEY=…   # or OPENAI_API_KEY / GEMINI_API_KEY; Ollama needs no key
+pnpm demopilot features examples/web-demo --provider anthropic --model <model-id>
+pnpm demopilot features examples/web-demo --provider ollama --model <local-model>   # nothing leaves your machine
+```
+
+Only a summary of the static analysis and the README are sent, after secrets are redacted. DemoPilot prints exactly that, and the endpoint, and asks before sending (`--yes` in scripts). The model gets no tools. Its answer is schema-validated, redacted, saved as `features.json`, and labelled AI-generated. Repository text is passed as fenced, untrusted data, which reduces prompt injection but cannot rule it out. See [docs/architecture/ai-agent.md](docs/architecture/ai-agent.md).
+
 ### Configure routes and interactions
 
 ```bash
@@ -184,15 +195,16 @@ pnpm demopilot status
 
 ### Commands
 
-| Command                    | Status                                              |
-| -------------------------- | --------------------------------------------------- |
-| `demopilot analyze <dir>`  | ✅ Static analysis → `project-analysis.json`        |
-| `demopilot plan <dir>`     | ✅ Execution plan → `execution-plan.json`           |
-| `demopilot capture <dir>`  | ✅ Approve → launch → screenshots + video           |
-| `demopilot status`         | ✅ Latest run and stage statuses                    |
-| `demopilot doctor`         | ✅ Environment checks                               |
-| `demopilot init [dir]`     | ✅ Create `demopilot.config.json` from the analysis |
-| `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing       |
+| Command                    | Status                                                |
+| -------------------------- | ----------------------------------------------------- |
+| `demopilot analyze <dir>`  | ✅ Static analysis → `project-analysis.json`          |
+| `demopilot plan <dir>`     | ✅ Execution plan → `execution-plan.json`             |
+| `demopilot capture <dir>`  | ✅ Approve → launch → screenshots + video             |
+| `demopilot features <dir>` | ✅ AI feature list → `features.json` (after approval) |
+| `demopilot status`         | ✅ Latest run and stage statuses                      |
+| `demopilot doctor`         | ✅ Environment checks                                 |
+| `demopilot init [dir]`     | ✅ Create `demopilot.config.json` from the analysis   |
+| `demopilot generate <dir>` | 🗓 Planned: exits with code 2 and does nothing         |
 
 Common options for `plan`/`capture`: `--package <name|path>`, `--isolation host|container`, `--discover-routes [max]`, `--discover-depth <n>`, `--config <path>`, `--no-config`, `--script <name>`, `--port <n>`, `--route <path>` (repeatable), `--viewport 1280x720`, `--no-video`, `--allow-external-requests`, `--startup-timeout <s>`, `--out <dir>`, `--json`. Run `pnpm demopilot <command> --help` for details.
 

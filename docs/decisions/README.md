@@ -12,3 +12,4 @@ Short records of significant decisions: context, decision, consequences. New ADR
 | [0006](0006-untrusted-execution-model.md)     | Untrusted execution model                                         | Accepted |
 | [0007](0007-versioning-and-releases.md)       | Versioning and releases                                           | Accepted |
 | [0008](0008-container-sandbox.md)             | Opt-in Docker container sandbox                                   | Accepted |
+| [0009](0009-model-provider-interface.md)      | Provider-independent model interface, without SDKs                | Accepted |

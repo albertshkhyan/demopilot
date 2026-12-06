@@ -48,3 +48,16 @@ export {
   suggestConfig,
   type LoadedConfig,
 } from './config.js';
+export {
+  generateStructured,
+  prepareDocument,
+  renderUntrusted,
+  untrustedDataRule,
+  type JsonSchema,
+  type ModelProvider,
+  type ModelRequest,
+  type ModelResponse,
+  type PreparedDocument,
+  type StructuredResult,
+} from './ai/model.js';
+export { collectFeatureInputs, identifyFeatures, type FeatureInputs } from './features.js';

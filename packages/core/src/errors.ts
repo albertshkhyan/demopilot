@@ -15,7 +15,10 @@ export type DemoPilotErrorCode =
   | 'SANDBOX_UNAVAILABLE'
   | 'SANDBOX_FAILED'
   | 'CONFIG_INVALID'
-  | 'CONFIG_EXISTS';
+  | 'CONFIG_EXISTS'
+  | 'AI_NOT_CONFIGURED'
+  | 'AI_PROVIDER_FAILED'
+  | 'AI_OUTPUT_INVALID';
 
 /** Predictable, user-facing error with a stable machine-readable code. */
 export class DemoPilotError extends Error {

@@ -13,4 +13,4 @@ export {
   parsePnpmWorkspaceYaml,
   selectWorkspacePackage,
 } from './workspace.js';
-export { FileTooLargeError, readRegularFile } from './fs-utils.js';
+export { FileTooLargeError, listDir, readRegularFile } from './fs-utils.js';
