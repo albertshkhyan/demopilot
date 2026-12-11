@@ -549,6 +549,11 @@ export const BeatVisualSchema = z.discriminatedUnion('type', [
     startMs: z.number().int().nonnegative(),
     endMs: z.number().int().positive(),
     speed: z.number().min(0.5).max(3),
+    /**
+     * Which part of a recording taller than its box to show: `scroll` (default) holds on
+     * the top, then scrolls down; `top`, `center` and `bottom` hold on that part.
+     */
+    focus: z.enum(['scroll', 'top', 'center', 'bottom']).optional(),
   }),
   /** A screenshot from the run, shown with a slow push-in. */
   z.object({ type: z.literal('still'), path: RelativePathSchema }),

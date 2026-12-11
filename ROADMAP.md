@@ -66,6 +66,7 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned. **This file is the 
 ## Phase 6 — Mobile Support 🗓
 
 - React Native / Expo, iOS simulators, Android emulators (Maestro or equivalent)
+- ✅ Interim: Expo apps with `react-native-web` are captured through their web build
 
 ## Phase 7 — MCP and Developer Tools 🗓
 

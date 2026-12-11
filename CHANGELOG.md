@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Expo apps that depend on `react-native-web` are detected as web apps too (`expo-web`, port 8081), so they can be captured through their web build while native mobile capture is planned.
+- Storyboard clips take an optional `focus` (`scroll`, `top`, `center`, `bottom`): in a 9:16 video a phone recording can hold on one part of the screen instead of always scrolling from top to bottom.
 - Phone recordings compose well: capture with a portrait viewport (e.g. `--viewport 540x1170`).
   - In 9:16 the phone screen fills the width, holds on the top of the page, then scrolls down.
   - In 16:9 it sits whole in a phone-shaped window inside the frame.

@@ -225,6 +225,21 @@ describe('filter graphs', () => {
     );
     // Fitted: the whole phone screen shows (at most a 2 px rounding remainder is cropped).
     expect(graph(l)).toMatch(/scale=466:10(08|10),.*crop=466:1008|scale=466:1008.*\[s\]null\[c\]/);
+
+    // A clip can hold on one part of the page instead of scrolling.
+    const focused = (focus: 'top' | 'center' | 'bottom') => {
+      const args = beatArgs({
+        beat: { ...beat, visual: { type: 'clip', startMs: 0, endMs: 4000, speed: 1, focus } },
+        spec: formatSpec('vertical'),
+        viewport: phone,
+        source: 'v.webm',
+        output: 'o.mp4',
+      });
+      return args[args.indexOf('-filter_complex') + 1] ?? '';
+    };
+    expect(focused('top')).toContain("crop=1000:844:x='(iw-ow)/2':y='0'");
+    expect(focused('center')).toContain("crop=1000:844:x='(iw-ow)/2':y='(ih-oh)/2'");
+    expect(focused('bottom')).toContain("crop=1000:844:x='(iw-ow)/2':y='ih-oh'");
   });
 });
 

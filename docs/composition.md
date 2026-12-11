@@ -37,7 +37,7 @@ pnpm demopilot capture path/to/app --viewport 540x1170 --yes   # a wide phone: c
 pnpm demopilot compose --format vertical
 ```
 
-- **9:16:** the phone screen fills the content width, holds on the top of the page, then scrolls down.
+- **9:16:** the phone screen fills the content width, holds on the top of the page, then scrolls down. Set a clip's `focus` to `top`, `center` or `bottom` to hold on that part instead.
 - **16:9:** the whole screen sits in a phone-shaped window.
 
 Use a separate desktop capture for the landscape video.
@@ -55,7 +55,7 @@ Each beat has:
 - `transitionIn` (`cut`, `fade`, `zoomin`, `circleopen`, `dissolve`, `noise-dissolve`, `zoom-warp`, `lens`)
 - a `visual`, one of:
   - `card`: a title card with a subtitle
-  - `clip`: a span of the recording, optionally sped up (0.5–3×). `durationMs` must equal `(endMs - startMs) / speed`.
+  - `clip`: a span of the recording, optionally sped up (0.5–3×). `durationMs` must equal `(endMs - startMs) / speed`. For a recording taller than its box (a phone screen in a vertical video), `focus` picks what shows: `scroll` (default) holds on the top and then scrolls down; `top`, `center` or `bottom` holds on that part.
   - `still`: a screenshot from the run, with a slow push-in
 
 The generated storyboard is: **HOOK** card (name and promise) → **SETUP** (first route) → **REHOOK** (further routes) → **REVEAL** (flows) → **PAYOFF** (the last flow) → **LOOP** end card.
