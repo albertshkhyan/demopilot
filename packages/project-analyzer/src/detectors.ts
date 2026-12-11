@@ -57,6 +57,26 @@ export const FRAMEWORK_DETECTORS: readonly FrameworkDetector[] = [
   byDependency('react-native', 'React Native', 'mobile-app', ['react-native'], {
     defaultPort: 8081,
   }),
+  {
+    // An Expo app with react-native-web also serves a web build from its dev server, so it
+    // can be captured in the browser while native capture is still planned.
+    id: 'expo-web',
+    name: 'Expo for web (react-native-web)',
+    detect(ctx) {
+      if (!ctx.deps.has('expo') || !ctx.deps.has('react-native-web')) return undefined;
+      return {
+        id: 'expo-web',
+        name: 'Expo for web (react-native-web)',
+        kind: 'web-app',
+        confidence: 'high',
+        evidence: [
+          `dependency: expo@${ctx.deps.get('expo') ?? '?'}`,
+          `dependency: react-native-web@${ctx.deps.get('react-native-web') ?? '?'}`,
+        ],
+        defaultPort: 8081,
+      };
+    },
+  },
   byDependency('nextjs', 'Next.js', 'web-app', ['next'], {
     defaultPort: 3000,
     configPrefix: 'next.config.',
@@ -141,6 +161,7 @@ const SUPERSEDES_REACT = new Set([
   'react-router',
   'create-react-app',
   'expo',
+  'expo-web',
   'react-native',
   'vite',
 ]);

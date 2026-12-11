@@ -83,6 +83,22 @@ describe('analyzeProject', () => {
     expect(expo.kinds).toEqual(['mobile-app']);
     expect(expo.frameworks.map((f) => f.id)).toEqual(['expo', 'react-native']);
 
+    const expoWeb = await analyzeProject(
+      await project({
+        'package.json': {
+          dependencies: {
+            expo: '54',
+            'react-native': '0.81',
+            'react-native-web': '0.21',
+            react: '19',
+          },
+        },
+      }),
+      opts,
+    );
+    expect(expoWeb.kinds).toEqual(['mobile-app', 'web-app']);
+    expect(expoWeb.frameworks.map((f) => f.id)).toEqual(['expo', 'react-native', 'expo-web']);
+
     const lib = await analyzeProject(await project({ 'package.json': { main: 'index.js' } }), opts);
     expect(lib.kinds).toEqual(['library']);
   });
