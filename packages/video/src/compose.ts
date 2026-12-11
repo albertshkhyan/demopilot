@@ -137,8 +137,14 @@ export function beatArgs(options: {
     // recording) holds on the top of the page, then scrolls down like a viewer would.
     const ease = (p: string) => `(0.5-0.5*cos(PI*${p}))`;
     const x = cover.width > C.width ? `(iw-ow)*${ease(`min(t/${D},1)`)}` : '(iw-ow)/2';
-    const y =
-      cover.height > C.height ? `(ih-oh)*${ease(`min(max((t/${D}-0.15)/0.75,0),1)`)}` : '(ih-oh)/2';
+    const focus = beat.visual.type === 'clip' ? (beat.visual.focus ?? 'scroll') : 'scroll';
+    const scrollY = {
+      scroll: `(ih-oh)*${ease(`min(max((t/${D}-0.15)/0.75,0),1)`)}`,
+      top: '0',
+      center: '(ih-oh)/2',
+      bottom: 'ih-oh',
+    }[focus];
+    const y = cover.height > C.height ? scrollY : '(ih-oh)/2';
     graph.push(
       cover.width > C.width || cover.height > C.height
         ? `[s]crop=${C.width}:${C.height}:x='${x}':y='${y}'[c]`
