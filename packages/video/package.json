@@ -19,6 +19,6 @@
     "@demopilot/contracts": "workspace:*",
     "@demopilot/core": "workspace:*",
     "@demopilot/logger": "workspace:*",
-    "playwright": "1.65.2"
+    "playwright": "1.66.0"
   }
 }
